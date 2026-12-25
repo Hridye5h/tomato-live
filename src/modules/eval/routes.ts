@@ -4,6 +4,7 @@ import type { ZodTypeProvider } from 'fastify-type-provider-zod';
 import type pg from 'pg';
 import { z } from 'zod';
 import { withTransaction } from '../../db/pool.js';
+import type { LocationStore } from '../locations/store.js';
 import type { Role, Tokens } from '../../shared/auth.js';
 import { errorSchema } from '../../shared/errors.js';
 import { pointSchema, randomPointNear } from '../../shared/geo.js';
@@ -31,7 +32,7 @@ const responseSchema = z.object({
 const newIds = (n: number) => Array.from({ length: n }, () => randomUUID());
 
 /** Creates ready-to-use test accounts without a login. Only registered when EVAL_HOOKS_ENABLED is true. */
-export function evalRoutes(app: FastifyInstance, deps: { pool: pg.Pool; tokens: Tokens }): void {
+export function evalRoutes(app: FastifyInstance, deps: { pool: pg.Pool; tokens: Tokens; store: LocationStore }): void {
   const withTokens = (role: Role, ids: string[]) =>
     Promise.all(ids.map(async (id) => ({ id, token: await deps.tokens.sign({ id, role }) })));
 
@@ -71,6 +72,9 @@ export function evalRoutes(app: FastifyInstance, deps: { pool: pg.Pool; tokens: 
           [restaurants, restaurantPoints.map((p) => p.lat), restaurantPoints.map((p) => p.lng)],
         );
       });
+
+      // As if each had just pinged, so they can be offered orders straight away.
+      await deps.store.record(riders.map((riderId, i) => ({ riderId, point: riderPoints[i]! })));
 
       return reply.status(201).send({
         riders: (await withTokens('rider', riders)).map((actor) => ({ ...actor, capacity })),

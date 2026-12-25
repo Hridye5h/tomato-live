@@ -9,6 +9,8 @@ import type { Config } from './config.js';
 import { authRoutes } from './modules/auth/routes.js';
 import { evalRoutes } from './modules/eval/routes.js';
 import { healthRoutes } from './modules/health/routes.js';
+import { locationRoutes } from './modules/locations/routes.js';
+import { LocationStore } from './modules/locations/store.js';
 import { orderRoutes } from './modules/orders/routes.js';
 import { mockProviderRoutes, webhookRoutes } from './modules/payments/routes.js';
 import { createRequireRole, Tokens } from './shared/auth.js';
@@ -44,11 +46,13 @@ export async function buildApp({ config, logger, pool, redis }: AppDeps): Promis
 
   const tokens = new Tokens(config.JWT_SECRET);
   const requireRole = createRequireRole(app, tokens);
+  const store = new LocationStore(redis);
   healthRoutes(app, { pool, redis });
   authRoutes(app, { pool, tokens });
   orderRoutes(app, { pool, requireRole });
+  locationRoutes(app, { store, requireRole });
   await webhookRoutes(app, { pool, config });
   if (config.MOCK_PAYMENTS_ENABLED) mockProviderRoutes(app, { pool, config, requireRole });
-  if (config.EVAL_HOOKS_ENABLED) evalRoutes(app, { pool, tokens });
+  if (config.EVAL_HOOKS_ENABLED) evalRoutes(app, { pool, tokens, store });
   return app;
 }

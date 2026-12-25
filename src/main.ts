@@ -1,6 +1,8 @@
 import { buildApp } from './app.js';
 import { loadConfig } from './config.js';
 import { createPool } from './db/pool.js';
+import { startLocationMaintenance } from './modules/locations/maintenance.js';
+import { LocationStore } from './modules/locations/store.js';
 import { createRedis } from './redis/client.js';
 import { createLogger } from './shared/logger.js';
 
@@ -11,6 +13,7 @@ const redis = createRedis(config.REDIS_URL, (err) => logger.error({ err }, 'redi
 // An idle connection can drop at any time; without a listener that would crash the process.
 pool.on('error', (err) => logger.error({ err }, 'postgres connection error'));
 const app = await buildApp({ config, logger, pool, redis });
+const stopMaintenance = startLocationMaintenance({ pool, store: new LocationStore(redis), logger });
 
 let stopping = false;
 async function shutdown(signal: string): Promise<void> {
@@ -18,6 +21,7 @@ async function shutdown(signal: string): Promise<void> {
   stopping = true;
   logger.info({ signal }, 'shutting down');
   await app.close(); // stop taking requests and finish the ones in progress
+  await stopMaintenance();
   await pool.end();
   redis.disconnect();
 }

@@ -76,3 +76,8 @@ export function currentUser(request: FastifyRequest): AuthUser {
   if (!request.user) throw new Error('currentUser() was used on a route without requireRole()');
   return request.user;
 }
+
+/** For routes like /riders/:id, where a rider's id is also their user id. */
+export function assertSelf(request: FastifyRequest, id: string): void {
+  if (currentUser(request).id !== id) throw new AppError(403, 'FORBIDDEN', 'You can only do this for yourself');
+}
