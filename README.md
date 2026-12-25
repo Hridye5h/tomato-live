@@ -76,7 +76,7 @@ npm run typecheck
 | M1 Auth and roles | Register, login, tokens and role guard done, with ownership checks on orders |
 | Eval actors hook | Done |
 | M2 Orders | Done: idempotent creation, status rules, cancellation |
-| M3 Rider locations | Not started |
+| M3 Rider locations | Done: pings, nearest riders, offline after 60 seconds |
 | M4 Dispatch | Not started |
 | M5 Live tracking | Not started |
 | M6 Payments | Done: signed webhook, replay protection, mock provider |
@@ -91,3 +91,4 @@ npm run typecheck
 | 1 Auth | Claude Code wrote auth, the role guard, test logins and the eval hook | Tests for forged and expired tokens, 10 simultaneous registrations, and exact response shapes |
 | 2 Orders | Claude Code wrote the orders module and its tests | All 36 status pairs for every role. Removing the row lock made the race tests fail, so they do detect the bug they are for |
 | 3 Payments | Claude Code wrote the webhook, mock provider and tests | Signatures made independently with OpenSSL. Four checks were broken on purpose, and tests caught each one. A flaky race test was rewritten to force the order of events with a database lock |
+| 4 Locations | Claude Code wrote the location store, sweep and tests | A test that failed once in several runs turned out to be a real bug: a ping and the offline sweep could interleave and lose the rider. Reproduced in 19 of 510 rounds, fixed with a Redis transaction, then 0 of 495 |

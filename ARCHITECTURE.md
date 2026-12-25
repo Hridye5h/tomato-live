@@ -334,17 +334,21 @@ The `orders` table acts as the outbox. Jobs may run more than once, and every ha
 
 ## 7. Rider locations
 
-One ping is one Redis pipeline and no Postgres write:
+One ping is one Redis transaction, one round trip, and no Postgres write:
 
 ```
+MULTI
 GEOADD  riders:geo  <lng> <lat> <riderId>
 ZADD    riders:seen <nowMs> <riderId>
 SET     rider:<id>:loc '{"lat":..,"lng":..,"at":..}' EX 120
 PUBLISH ch:rider:<id> '{"lat":..,"lng":..,"at":..}'
+EXEC
 ```
 
-- **Offline:** a sweeper removes riders with a last ping older than 60 seconds. Dispatch also checks the timestamp itself, so accuracy does not depend on when the sweeper runs.
-- **Snapshot:** every 10 seconds changed positions are written to `riders` in one multi-row update.
+- **Offline:** riders whose last ping is 60 seconds old are removed. Every nearest-rider search does this first, so its accuracy does not depend on the background sweep, which runs every 5 seconds.
+- **No lost riders:** the sweep is one Lua script and the ping is one transaction, so neither can run in the middle of the other. Without the transaction, a sweep between `GEOADD` and `ZADD` saw the old last-seen time and deleted the new position. A test aims sweeps into the middle of ping streams to guard this.
+- **Range:** latitude is limited to ±85°, because Redis GEO cannot index the poles.
+- **Snapshot:** every 10 seconds changed positions are written to `riders` in one multi-row update, by one instance at a time.
 - **Recovery:** if Redis restarts, positions refill as riders ping, normally within 5 seconds.
 
 **How writes scale**
