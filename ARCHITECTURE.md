@@ -392,7 +392,7 @@ It is recalculated on every ping. It ignores live traffic; a routing API could r
 1. Keep the **raw** request bytes for this route. Re-serialised JSON would not match the signature.
 2. Parse `X-Signature: t=…,v1=…`. Reject if `t` is more than 5 minutes away from now.
 3. Compute `HMAC-SHA256(secret, "<t>.<raw body>")` and compare in constant time.
-4. In one transaction: insert the event id, check the amount against `orders.total`, set `payment_status = 'PAID'`.
+4. In one transaction, holding the order lock: insert the event id, check the amount against `orders.total`, set `payment_status = 'PAID'`.
 
 | Case | Response | Effect |
 |---|---|---|
@@ -402,8 +402,12 @@ It is recalculated on every ping. It ignores live traffic; a routing API could r
 | Amount does not match | `422` | None |
 | Unknown order | `404` | None |
 | Order already cancelled | `200` | `REFUND_DUE` |
+| Already paid by a different event | `200` | Logged as `EXTRA_PAYMENT` for ops |
+| Event type we do not handle | `200` | None |
 
-Duplicates return `200` because a real provider retries anything else. Paying does not move the order to `ACCEPTED`; it unlocks the restaurant's ability to do so.
+Duplicates return `200` because a real provider retries anything else. Paying does not move the order to `ACCEPTED`; it unlocks the restaurant's ability to do so. `AUTO_ACCEPT_ON_PAYMENT=true` accepts it immediately instead.
+
+A refused event rolls back completely, so its id is not used up and a corrected event can still be applied.
 
 ## 10. AI support
 

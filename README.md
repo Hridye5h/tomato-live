@@ -43,6 +43,23 @@ Then move it along with `POST /api/orders/:id/status` and `{ "status": "ACCEPTED
 
 **Known limit:** there is no menu, so item prices come from the request, and an item without one costs ₹100. A real system would look prices up.
 
+## Pay for an order
+
+A restaurant can accept an order only once it is paid. Either let the mock provider pay, as the customer:
+
+```http
+POST /api/payments/mock/<order id>/pay
+```
+
+or send a signed event to `POST /api/payments/webhook`:
+
+```sh
+BODY='{"id":"evt_1","type":"payment.succeeded","data":{"order_id":"…","amount":160}}'
+T=$(date +%s)
+SIG=$(printf '%s.%s' "$T" "$BODY" | openssl dgst -sha256 -hmac "$PAYMENT_WEBHOOK_SECRET" | sed 's/.*= //')
+curl -H "X-Signature: t=$T,v1=$SIG" -d "$BODY" http://localhost:3000/api/payments/webhook
+```
+
 ## Checks
 
 ```sh
@@ -62,7 +79,7 @@ npm run typecheck
 | M3 Rider locations | Not started |
 | M4 Dispatch | Not started |
 | M5 Live tracking | Not started |
-| M6 Payments | Not started |
+| M6 Payments | Done: signed webhook, replay protection, mock provider |
 | M7 AI support | Not started |
 
 ## AI usage log
@@ -73,3 +90,4 @@ npm run typecheck
 | 0 Skeleton | Claude Code wrote the skeleton, migrations runner, tests and CI | Unit and integration tests on real Postgres and Redis. Running the build with no databases exposed a startup crash, now fixed |
 | 1 Auth | Claude Code wrote auth, the role guard, test logins and the eval hook | Tests for forged and expired tokens, 10 simultaneous registrations, and exact response shapes |
 | 2 Orders | Claude Code wrote the orders module and its tests | All 36 status pairs for every role. Removing the row lock made the race tests fail, so they do detect the bug they are for |
+| 3 Payments | Claude Code wrote the webhook, mock provider and tests | Signatures made independently with OpenSSL. Four checks were broken on purpose, and tests caught each one. A flaky race test was rewritten to force the order of events with a database lock |
