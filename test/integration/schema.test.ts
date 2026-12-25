@@ -35,7 +35,11 @@ beforeAll(async () => {
   orderId = rows[0]!.id;
 });
 
-afterAll(() => pool.end());
+afterAll(async () => {
+  // These offers were inserted without reserving load, which other tests would report as a broken invariant.
+  await pool.query('DELETE FROM offers WHERE order_id = $1', [orderId]);
+  await pool.end();
+});
 
 test('starting several instances together is safe, and nothing is applied twice', async () => {
   const runs = await Promise.all([runMigrations(pool), runMigrations(pool), runMigrations(pool)]);

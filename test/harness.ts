@@ -1,3 +1,4 @@
+import { readFile } from 'node:fs/promises';
 import type { FastifyInstance } from 'fastify';
 import type { Redis } from 'ioredis';
 import type pg from 'pg';
@@ -31,4 +32,26 @@ export async function startTestApp(overrides: Partial<Config> = {}): Promise<Tes
       redis.disconnect();
     },
   };
+}
+
+export interface Actor {
+  id: string;
+  token: string;
+}
+export interface Actors {
+  riders: (Actor & { capacity: number })[];
+  restaurants: Actor[];
+  customers: Actor[];
+}
+
+export async function createActors(t: TestApp, counts: { riders?: number; restaurants?: number; customers?: number; rider_capacity?: number }): Promise<Actors> {
+  const res = await t.app.inject({ method: 'POST', url: '/api/eval/actors', payload: { ...counts, near: { lat: 12.9716, lng: 77.5946 } } });
+  return res.json<Actors>();
+}
+
+/** Runs scripts/invariants.sql and returns every row that breaks a rule. */
+export async function brokenInvariants(pool: pg.Pool): Promise<unknown[]> {
+  const sql = await readFile(new URL('../scripts/invariants.sql', import.meta.url), 'utf8');
+  const results = (await pool.query(sql)) as unknown as pg.QueryResult[];
+  return results.flatMap((r) => r.rows as unknown[]);
 }

@@ -9,7 +9,8 @@ import type { Config } from './config.js';
 import { authRoutes } from './modules/auth/routes.js';
 import { evalRoutes } from './modules/eval/routes.js';
 import { healthRoutes } from './modules/health/routes.js';
-import { Tokens } from './shared/auth.js';
+import { orderRoutes } from './modules/orders/routes.js';
+import { createRequireRole, Tokens } from './shared/auth.js';
 import { registerErrorHandling } from './shared/errors.js';
 
 export interface AppDeps {
@@ -41,8 +42,10 @@ export async function buildApp({ config, logger, pool, redis }: AppDeps): Promis
   await app.register(swaggerUi, { routePrefix: '/docs' });
 
   const tokens = new Tokens(config.JWT_SECRET);
+  const requireRole = createRequireRole(app, tokens);
   healthRoutes(app, { pool, redis });
   authRoutes(app, { pool, tokens });
+  orderRoutes(app, { pool, requireRole });
   if (config.EVAL_HOOKS_ENABLED) evalRoutes(app, { pool, tokens });
   return app;
 }
