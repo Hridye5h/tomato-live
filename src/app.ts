@@ -5,16 +5,21 @@ import Fastify, { type FastifyBaseLogger, type FastifyInstance } from 'fastify';
 import { jsonSchemaTransform, serializerCompiler, validatorCompiler } from 'fastify-type-provider-zod';
 import type { Redis } from 'ioredis';
 import type pg from 'pg';
+import type { Config } from './config.js';
+import { authRoutes } from './modules/auth/routes.js';
+import { evalRoutes } from './modules/eval/routes.js';
 import { healthRoutes } from './modules/health/routes.js';
+import { Tokens } from './shared/auth.js';
 import { registerErrorHandling } from './shared/errors.js';
 
 export interface AppDeps {
+  config: Config;
   logger: FastifyBaseLogger;
   pool: pg.Pool;
   redis: Redis;
 }
 
-export async function buildApp({ logger, pool, redis }: AppDeps): Promise<FastifyInstance> {
+export async function buildApp({ config, logger, pool, redis }: AppDeps): Promise<FastifyInstance> {
   const app = Fastify({
     loggerInstance: logger,
     genReqId: () => randomUUID(),
@@ -29,11 +34,15 @@ export async function buildApp({ logger, pool, redis }: AppDeps): Promise<Fastif
   await app.register(swagger, {
     openapi: {
       info: { title: 'Tomato Live', description: 'Order dispatch and live tracking API', version: '0.1.0' },
+      components: { securitySchemes: { bearerAuth: { type: 'http', scheme: 'bearer', bearerFormat: 'JWT' } } },
     },
     transform: jsonSchemaTransform,
   });
   await app.register(swaggerUi, { routePrefix: '/docs' });
 
+  const tokens = new Tokens(config.JWT_SECRET);
   healthRoutes(app, { pool, redis });
+  authRoutes(app, { pool, tokens });
+  if (config.EVAL_HOOKS_ENABLED) evalRoutes(app, { pool, tokens });
   return app;
 }

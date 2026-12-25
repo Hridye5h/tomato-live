@@ -10,7 +10,7 @@ const pool = createPool(config.DATABASE_URL);
 const redis = createRedis(config.REDIS_URL, (err) => logger.error({ err }, 'redis connection error'));
 // An idle connection can drop at any time; without a listener that would crash the process.
 pool.on('error', (err) => logger.error({ err }, 'postgres connection error'));
-const app = await buildApp({ logger, pool, redis });
+const app = await buildApp({ config, logger, pool, redis });
 
 let stopping = false;
 async function shutdown(signal: string): Promise<void> {
