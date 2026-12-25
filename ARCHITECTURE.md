@@ -223,7 +223,7 @@ stateDiagram-v2
 
 - "Assigned" is not a status, because the brief's list has none. An assigned order is `READY` with `rider_id` set.
 - The transition table is one constant in code. Anything not in it returns `409 ILLEGAL_TRANSITION`, including repeating the current status.
-- Admins may perform any legal transition, but cannot invent one.
+- Admins may perform any legal transition, but cannot invent one. They cannot accept an unpaid order (`409 PAYMENT_REQUIRED`) or pick up without a rider (`409 NO_RIDER_ASSIGNED`).
 - Each transition locks the order row, checks the rule, updates, and writes `order_events` in one transaction.
 - `DELIVERED` and `CANCELLED` release the rider's `load` in the same transaction.
 - Cancelling a paid order sets `payment_status = 'REFUND_DUE'`.
@@ -471,7 +471,9 @@ flowchart LR
 
 `400` validation · `401` not authenticated · `403` not yours · `404` missing · `409` state conflict · `410` offer expired · `422` valid but unacceptable · `429` rate limited
 
-**Idempotent creation:** the key, a hash of the body and the order are written in one transaction. A concurrent repeat waits on the primary key, then returns the original order. The same key with a different body returns `422`.
+**Idempotent creation:** the key, a hash of the body and the order are written in one transaction. A concurrent repeat waits on the primary key, then returns the original order. The same key with a different body returns `422`. A failed attempt rolls back and does not use up the key.
+
+**Order body:** the brief does not define it, so `normalize.ts` maps common spellings (`restaurantId`, `qty`, `delivery_location`) to ours before validation. It only renames fields; the schema still decides what is valid. A missing `drop` becomes a point near the restaurant, and a missing price becomes ₹100 in place of a menu lookup.
 
 **Eval riders** are created near the given point and count as having just pinged, so they are available immediately. They follow the normal 60-second rule afterwards.
 
