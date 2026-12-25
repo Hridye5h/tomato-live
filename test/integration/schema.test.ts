@@ -13,9 +13,11 @@ async function insertUser(role: string): Promise<string> {
   return rows[0]!.id;
 }
 
+/** Like the real code, an open offer reserves load in the same statement. */
 const insertOffer = (riderId: string, status: string) =>
   pool.query(
-    `INSERT INTO offers (order_id, rider_id, round, status, distance_m, expires_at)
+    `WITH reserve AS (UPDATE riders SET load = load + 1 WHERE id = $2 AND $3 = 'OFFERED')
+     INSERT INTO offers (order_id, rider_id, round, status, distance_m, expires_at)
      VALUES ($1, $2, 0, $3, 100, clock_timestamp() + interval '30 seconds')`,
     [orderId, riderId, status],
   );
@@ -35,11 +37,7 @@ beforeAll(async () => {
   orderId = rows[0]!.id;
 });
 
-afterAll(async () => {
-  // These offers were inserted without reserving load, which other tests would report as a broken invariant.
-  await pool.query('DELETE FROM offers WHERE order_id = $1', [orderId]);
-  await pool.end();
-});
+afterAll(() => pool.end());
 
 test('starting several instances together is safe, and nothing is applied twice', async () => {
   const runs = await Promise.all([runMigrations(pool), runMigrations(pool), runMigrations(pool)]);

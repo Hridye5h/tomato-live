@@ -4,7 +4,7 @@ import type { Order } from '../../src/modules/orders/schemas.js';
 import { ORDER_STATUSES, type OrderStatus, TRANSITIONS } from '../../src/modules/orders/state-machine.js';
 import { Tokens } from '../../src/shared/auth.js';
 import { testConfig } from '../env.js';
-import { type Actor, type Actors, brokenInvariants, createActors, startTestApp, type TestApp } from '../harness.js';
+import { type Actor, type Actors, brokenInvariants, contend, createActors, startTestApp, type TestApp } from '../harness.js';
 
 let t: TestApp;
 let actors: Actors;
@@ -165,19 +165,14 @@ test('10 simultaneous deliveries count once', async () => {
   expect(await load(rider)).toBe(1);
 });
 
-test('when the restaurant accepts as the customer cancels, exactly one wins', async () => {
-  const winners = new Set<string>();
-  for (let i = 0; i < 20; i++) {
-    const id = await newOrder();
-    await pay(id);
-    const calls = [() => move(id, 'ACCEPTED', restaurant), () => move(id, 'CANCELLED', customer)];
-    if (i % 2) calls.reverse();
-    const results = await Promise.all(calls.map((c) => c()));
-    const ok = results.filter((r) => r.statusCode === 200);
-    expect(ok).toHaveLength(1);
-    const status = ok[0]!.json<Order>().status;
-    expect((await read(id, admin)).json<Order>().status).toBe(status);
-    winners.add(status);
-  }
-  expect(winners.size).toBe(2); // otherwise the two were never really racing
+test.each(['ACCEPTED', 'CANCELLED'])('when the restaurant accepts as the customer cancels, the first one wins (%s)', async (first) => {
+  const id = await newOrder();
+  await pay(id);
+  const calls = [() => move(id, 'ACCEPTED', restaurant), () => move(id, 'CANCELLED', customer)];
+  if (first === 'CANCELLED') calls.reverse();
+  const [winner, loser] = await contend(t.pool, id, calls);
+  expect(winner!.statusCode).toBe(200);
+  // A customer may no longer cancel an accepted order, and nobody may accept a cancelled one.
+  expect(code(loser!)).toBe(first === 'ACCEPTED' ? 'FORBIDDEN' : 'ILLEGAL_TRANSITION');
+  expect((await read(id, admin)).json<Order>().status).toBe(first);
 });
