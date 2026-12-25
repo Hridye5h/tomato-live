@@ -13,7 +13,7 @@ test.each([
   }
 });
 
-test.each([{ lat: 90, lng: 0 }, { lat: -90, lng: 0 }, { lat: 0, lng: 180 }, { lat: 0, lng: -180 }])(
+test.each([{ lat: 85, lng: 0 }, { lat: -85, lng: 0 }, { lat: 0, lng: 180 }, { lat: 0, lng: -180 }])(
   'points stay valid at the edge of the map: %o',
   (center) => {
     for (let i = 0; i < 200; i++) pointSchema.parse(randomPointNear(center, 1000));

@@ -1,16 +1,11 @@
+import { toPoint } from '../../shared/geo.js';
+
 type Json = Record<string, unknown>;
 
 const isObject = (value: unknown): value is Json => typeof value === 'object' && value !== null && !Array.isArray(value);
 
 /** The first of these fields that is present. */
 const pick = (source: Json, ...names: string[]) => names.map((name) => source[name]).find((value) => value != null);
-
-function toPoint(value: unknown): unknown {
-  if (!isObject(value)) return undefined;
-  const lat = pick(value, 'lat', 'latitude');
-  const lng = pick(value, 'lng', 'lon', 'longitude');
-  return lat === undefined && lng === undefined ? undefined : { lat, lng };
-}
 
 function toItem(value: unknown): unknown {
   if (!isObject(value)) return value;
