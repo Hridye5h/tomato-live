@@ -1,5 +1,8 @@
 import { z } from 'zod';
 
+/** The value in .env.example. It is public, so production refuses it. */
+const EXAMPLE_JWT_SECRET = 'local-development-only-change-me-please';
+
 const schema = z.object({
   NODE_ENV: z.enum(['development', 'test', 'production']).default('development'),
   HOST: z.string().default('0.0.0.0'),
@@ -7,6 +10,11 @@ const schema = z.object({
   LOG_LEVEL: z.enum(['fatal', 'error', 'warn', 'info', 'debug', 'trace', 'silent']).default('info'),
   DATABASE_URL: z.url({ protocol: /^postgres(ql)?$/ }),
   REDIS_URL: z.url({ protocol: /^rediss?$/ }),
+  JWT_SECRET: z.string().min(32),
+  EVAL_HOOKS_ENABLED: z.stringbool().default(false),
+}).refine((c) => c.NODE_ENV !== 'production' || c.JWT_SECRET !== EXAMPLE_JWT_SECRET, {
+  path: ['JWT_SECRET'],
+  message: 'must not be the example value in production',
 });
 
 export type Config = z.infer<typeof schema>;
