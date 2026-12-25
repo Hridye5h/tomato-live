@@ -11,6 +11,9 @@ const schema = z.object({
   DATABASE_URL: z.url({ protocol: /^postgres(ql)?$/ }),
   REDIS_URL: z.url({ protocol: /^rediss?$/ }),
   JWT_SECRET: z.string().min(32),
+  PAYMENT_WEBHOOK_SECRET: z.string().min(16),
+  MOCK_PAYMENTS_ENABLED: z.stringbool().default(false),
+  AUTO_ACCEPT_ON_PAYMENT: z.stringbool().default(false),
   EVAL_HOOKS_ENABLED: z.stringbool().default(false),
 }).refine((c) => c.NODE_ENV !== 'production' || c.JWT_SECRET !== EXAMPLE_JWT_SECRET, {
   path: ['JWT_SECRET'],

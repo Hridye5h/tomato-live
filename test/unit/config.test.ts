@@ -1,7 +1,7 @@
 import { expect, test } from 'vitest';
 import { loadConfig } from '../../src/config.js';
 
-const valid = { DATABASE_URL: 'postgres://u:secret@localhost/db', REDIS_URL: 'redis://localhost:6379', JWT_SECRET: 'x'.repeat(32) };
+const valid = { DATABASE_URL: 'postgres://u:secret@localhost/db', REDIS_URL: 'redis://localhost:6379', JWT_SECRET: 'x'.repeat(32), PAYMENT_WEBHOOK_SECRET: 'x'.repeat(16) };
 
 test('fills in defaults and converts the port to a number', () => {
   expect(loadConfig({ ...valid, PORT: '8080' })).toMatchObject({ NODE_ENV: 'development', PORT: 8080 });

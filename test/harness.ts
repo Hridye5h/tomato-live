@@ -55,3 +55,42 @@ export async function brokenInvariants(pool: pg.Pool): Promise<unknown[]> {
   const results = (await pool.query(sql)) as unknown as pg.QueryResult[];
   return results.flatMap((r) => r.rows as unknown[]);
 }
+
+/**
+ * Makes calls contend for one order in a known sequence. The test holds the order's lock, waits until each call
+ * is queued behind it, then lets go. Postgres serves the queue in order, so nothing depends on timing.
+ */
+export async function contend<T>(pool: pg.Pool, orderId: string, calls: (() => Promise<T>)[]): Promise<T[]> {
+  const holder = await pool.connect();
+  try {
+    await holder.query('BEGIN');
+    await holder.query('SELECT 1 FROM orders WHERE id = $1 FOR UPDATE', [orderId]);
+    const { rows } = await holder.query<{ pid: number }>('SELECT pg_backend_pid() AS pid');
+    const pending: Promise<T>[] = [];
+    for (const call of calls) {
+      pending.push(call());
+      await waitForQueue(pool, rows[0]!.pid, pending.length);
+    }
+    await holder.query('COMMIT');
+    return await Promise.all(pending);
+  } finally {
+    holder.release();
+  }
+}
+
+async function waitForQueue(pool: pg.Pool, holderPid: number, length: number): Promise<void> {
+  const deadline = Date.now() + 5_000;
+  while (Date.now() < deadline) {
+    // Waiters can be blocked by the holder directly, or by a waiter ahead of them.
+    const { rows } = await pool.query<{ waiting: number }>(
+      `WITH RECURSIVE queue AS (
+         SELECT pid FROM pg_stat_activity WHERE $1::int = ANY(pg_blocking_pids(pid))
+         UNION
+         SELECT a.pid FROM pg_stat_activity a JOIN queue q ON q.pid = ANY(pg_blocking_pids(a.pid))
+       ) SELECT count(*)::int AS waiting FROM queue`,
+      [holderPid],
+    );
+    if (rows[0]!.waiting >= length) return;
+  }
+  throw new Error(`Expected ${length} calls to be waiting for the order lock`);
+}

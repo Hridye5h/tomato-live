@@ -6,6 +6,8 @@ export const testConfig = loadConfig({
   LOG_LEVEL: 'silent',
   DATABASE_URL: process.env.TEST_DATABASE_URL ?? 'postgres://postgres:postgres@localhost:5432/tomato_test',
   JWT_SECRET: 'test-secret-that-is-at-least-32-characters',
+  PAYMENT_WEBHOOK_SECRET: 'whsec_for_automated_tests',
+  MOCK_PAYMENTS_ENABLED: 'true',
   EVAL_HOOKS_ENABLED: 'true',
   REDIS_URL: process.env.TEST_REDIS_URL ?? 'redis://localhost:6379/15',
 });

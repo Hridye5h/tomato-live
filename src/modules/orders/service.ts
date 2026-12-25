@@ -23,7 +23,7 @@ const REACHED_AT = {
   CANCELLED: 'cancelled_at',
 } as const satisfies Record<OrderStatus, string>;
 
-const TIMES = ['promised_at', 'placed_at', 'accepted_at', 'ready_at', 'assigned_at', 'picked_up_at', 'delivered_at', 'cancelled_at'] as const;
+const TIMES = ['promised_at', 'placed_at', 'paid_at', 'accepted_at', 'ready_at', 'assigned_at', 'picked_up_at', 'delivered_at', 'cancelled_at'] as const;
 
 type OrderRow = Omit<Order, 'pickup' | 'drop' | (typeof TIMES)[number]> &
   Record<(typeof TIMES)[number], Date | null> &
@@ -52,8 +52,21 @@ function assertCanAccess(user: AuthUser, order: Pick<Order, 'customer_id' | 'res
   if (!allowed) throw new AppError(403, 'FORBIDDEN', 'This order is not yours');
 }
 
-async function logEvent(tx: pg.PoolClient, orderId: string, type: string, actorId: string, data: object = {}): Promise<void> {
+/** The actor is null when the system or the payment provider caused the event. */
+export async function logEvent(tx: pg.PoolClient, orderId: string, type: string, actorId: string | null, data: object = {}): Promise<void> {
   await tx.query('INSERT INTO order_events (order_id, type, actor_id, data) VALUES ($1, $2, $3, $4)', [orderId, type, actorId, data]);
+}
+
+/** Loads the order and holds its lock until the transaction ends, so changes to one order take turns. */
+export async function lockOrder(tx: pg.PoolClient, id: string): Promise<Order> {
+  await tx.query('SELECT 1 FROM orders WHERE id = $1 FOR UPDATE', [id]);
+  return loadOrder(tx, id);
+}
+
+/** Records a status change. The caller holds the lock and has checked that the move is allowed. */
+export async function setStatus(tx: pg.PoolClient, order: Order, to: OrderStatus, actorId: string | null): Promise<void> {
+  await tx.query(`UPDATE orders SET status = $2, ${REACHED_AT[to]} = clock_timestamp() WHERE id = $1`, [order.id, to]);
+  await logEvent(tx, order.id, to, actorId, { from: order.status });
 }
 
 export async function getOrder(pool: pg.Pool, user: AuthUser, id: string): Promise<Order> {
@@ -119,9 +132,7 @@ export async function createOrder(
 
 export async function changeStatus(pool: pg.Pool, user: AuthUser, id: string, to: OrderStatus): Promise<Order> {
   return withTransaction(pool, async (tx) => {
-    // The lock makes simultaneous changes take turns, so each one checks the status the last one left.
-    await tx.query('SELECT 1 FROM orders WHERE id = $1 FOR UPDATE', [id]);
-    const order = await loadOrder(tx, id);
+    const order = await lockOrder(tx, id);
     assertCanAccess(user, order);
     assertTransition({
       from: order.status,
@@ -131,12 +142,11 @@ export async function changeStatus(pool: pg.Pool, user: AuthUser, id: string, to
       hasRider: order.rider_id !== null,
     });
 
-    await tx.query(`UPDATE orders SET status = $2, ${REACHED_AT[to]} = clock_timestamp() WHERE id = $1`, [id, to]);
+    await setStatus(tx, order, to, user.id);
     if (to === 'CANCELLED') {
       await tx.query("UPDATE orders SET payment_status = 'REFUND_DUE' WHERE id = $1 AND payment_status = 'PAID'", [id]);
     }
     if (to === 'CANCELLED' || to === 'DELIVERED') await releaseRider(tx, order);
-    await logEvent(tx, id, to, user.id, { from: order.status });
     return loadOrder(tx, id);
   });
 }

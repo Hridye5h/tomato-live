@@ -10,6 +10,7 @@ import { authRoutes } from './modules/auth/routes.js';
 import { evalRoutes } from './modules/eval/routes.js';
 import { healthRoutes } from './modules/health/routes.js';
 import { orderRoutes } from './modules/orders/routes.js';
+import { mockProviderRoutes, webhookRoutes } from './modules/payments/routes.js';
 import { createRequireRole, Tokens } from './shared/auth.js';
 import { registerErrorHandling } from './shared/errors.js';
 
@@ -46,6 +47,8 @@ export async function buildApp({ config, logger, pool, redis }: AppDeps): Promis
   healthRoutes(app, { pool, redis });
   authRoutes(app, { pool, tokens });
   orderRoutes(app, { pool, requireRole });
+  await webhookRoutes(app, { pool, config });
+  if (config.MOCK_PAYMENTS_ENABLED) mockProviderRoutes(app, { pool, config, requireRole });
   if (config.EVAL_HOOKS_ENABLED) evalRoutes(app, { pool, tokens });
   return app;
 }

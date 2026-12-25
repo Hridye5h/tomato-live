@@ -36,6 +36,7 @@ export const orderSchema = z.object({
   drop: pointSchema,
   promised_at: time,
   placed_at: time,
+  paid_at: time,
   accepted_at: time,
   ready_at: time,
   assigned_at: time,
