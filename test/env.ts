@@ -1,0 +1,9 @@
+import { loadConfig } from '../src/config.js';
+
+/** Tests use their own database and Redis index, never the development ones. */
+export const testConfig = loadConfig({
+  NODE_ENV: 'test',
+  LOG_LEVEL: 'silent',
+  DATABASE_URL: process.env.TEST_DATABASE_URL ?? 'postgres://postgres:postgres@localhost:5432/tomato_test',
+  REDIS_URL: process.env.TEST_REDIS_URL ?? 'redis://localhost:6379/15',
+});
