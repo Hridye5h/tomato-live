@@ -7,6 +7,7 @@ import type { Config } from '../src/config.js';
 import { createPool } from '../src/db/pool.js';
 import { Dispatcher, type DispatchJobs } from '../src/modules/dispatch/service.js';
 import { LocationStore } from '../src/modules/locations/store.js';
+import { TrackingFeed } from '../src/modules/tracking/feed.js';
 import { createRedis } from '../src/redis/client.js';
 import type { Point } from '../src/shared/geo.js';
 import { createLogger } from '../src/shared/logger.js';
@@ -35,7 +36,10 @@ export async function startTestApp(
   const logger = createLogger(config);
   const store = new LocationStore(redis);
   const dispatcher = new Dispatcher({ pool, store, jobs: dispatch.jobs ?? noJobs, logger }, dispatch.offerSeconds);
-  const app = await buildApp({ config, logger, pool, redis, store, dispatcher });
+  const subscriber = createRedis(config.REDIS_URL, () => {}, { blocking: true });
+  const feed = new TrackingFeed({ databaseUrl: config.DATABASE_URL, subscriber, logger });
+  await feed.start();
+  const app = await buildApp({ config, logger, pool, redis, store, dispatcher, feed });
   return {
     app,
     pool,
@@ -44,6 +48,7 @@ export async function startTestApp(
     dispatcher,
     close: async () => {
       await app.close();
+      await feed.close();
       await pool.end();
       redis.disconnect();
     },
