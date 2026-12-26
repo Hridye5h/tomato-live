@@ -7,6 +7,7 @@ import type { Config } from '../src/config.js';
 import { createPool } from '../src/db/pool.js';
 import { Dispatcher, type DispatchJobs } from '../src/modules/dispatch/service.js';
 import { LocationStore } from '../src/modules/locations/store.js';
+import type { SupportAgent } from '../src/modules/support/agent.js';
 import { TrackingFeed } from '../src/modules/tracking/feed.js';
 import { createRedis } from '../src/redis/client.js';
 import type { Point } from '../src/shared/geo.js';
@@ -28,18 +29,18 @@ const noJobs: DispatchJobs = { offer: () => {}, expire: () => {} };
 /** The real app on the test databases, without background work. */
 export async function startTestApp(
   overrides: Partial<Config> = {},
-  dispatch: { jobs?: DispatchJobs; offerSeconds?: number } = {},
+  options: { jobs?: DispatchJobs; offerSeconds?: number; agent?: SupportAgent } = {},
 ): Promise<TestApp> {
   const config = { ...testConfig, ...overrides };
   const pool = createPool(config.DATABASE_URL);
   const redis = createRedis(config.REDIS_URL, () => {});
   const logger = createLogger(config);
   const store = new LocationStore(redis);
-  const dispatcher = new Dispatcher({ pool, store, jobs: dispatch.jobs ?? noJobs, logger }, dispatch.offerSeconds);
+  const dispatcher = new Dispatcher({ pool, store, jobs: options.jobs ?? noJobs, logger }, options.offerSeconds);
   const subscriber = createRedis(config.REDIS_URL, () => {}, { blocking: true });
   const feed = new TrackingFeed({ databaseUrl: config.DATABASE_URL, subscriber, logger });
   await feed.start();
-  const app = await buildApp({ config, logger, pool, redis, store, dispatcher, feed });
+  const app = await buildApp({ config, logger, pool, redis, store, dispatcher, feed, agent: options.agent ?? null });
   return {
     app,
     pool,
