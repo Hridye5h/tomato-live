@@ -5,7 +5,10 @@ import type pg from 'pg';
 import { buildApp } from '../src/app.js';
 import type { Config } from '../src/config.js';
 import { createPool } from '../src/db/pool.js';
+import { Dispatcher, type DispatchJobs } from '../src/modules/dispatch/service.js';
+import { LocationStore } from '../src/modules/locations/store.js';
 import { createRedis } from '../src/redis/client.js';
+import type { Point } from '../src/shared/geo.js';
 import { createLogger } from '../src/shared/logger.js';
 import { testConfig } from './env.js';
 
@@ -13,19 +16,32 @@ export interface TestApp {
   app: FastifyInstance;
   pool: pg.Pool;
   redis: Redis;
+  store: LocationStore;
+  dispatcher: Dispatcher;
   close: () => Promise<void>;
 }
 
-/** The real app on the test databases. */
-export async function startTestApp(overrides: Partial<Config> = {}): Promise<TestApp> {
+/** As if every job were lost. Tests that want jobs to run pass a real queue. */
+const noJobs: DispatchJobs = { offer: () => {}, expire: () => {} };
+
+/** The real app on the test databases, without background work. */
+export async function startTestApp(
+  overrides: Partial<Config> = {},
+  dispatch: { jobs?: DispatchJobs; offerSeconds?: number } = {},
+): Promise<TestApp> {
   const config = { ...testConfig, ...overrides };
   const pool = createPool(config.DATABASE_URL);
   const redis = createRedis(config.REDIS_URL, () => {});
-  const app = await buildApp({ config, logger: createLogger(config), pool, redis });
+  const logger = createLogger(config);
+  const store = new LocationStore(redis);
+  const dispatcher = new Dispatcher({ pool, store, jobs: dispatch.jobs ?? noJobs, logger }, dispatch.offerSeconds);
+  const app = await buildApp({ config, logger, pool, redis, store, dispatcher });
   return {
     app,
     pool,
     redis,
+    store,
+    dispatcher,
     close: async () => {
       await app.close();
       await pool.end();
@@ -44,8 +60,11 @@ export interface Actors {
   customers: Actor[];
 }
 
-export async function createActors(t: TestApp, counts: { riders?: number; restaurants?: number; customers?: number; rider_capacity?: number }): Promise<Actors> {
-  const res = await t.app.inject({ method: 'POST', url: '/api/eval/actors', payload: { ...counts, near: { lat: 12.9716, lng: 77.5946 } } });
+export async function createActors(
+  t: TestApp,
+  counts: { riders?: number; restaurants?: number; customers?: number; rider_capacity?: number; near?: Point },
+): Promise<Actors> {
+  const res = await t.app.inject({ method: 'POST', url: '/api/eval/actors', payload: { near: { lat: 12.9716, lng: 77.5946 }, ...counts } });
   return res.json<Actors>();
 }
 
@@ -58,9 +77,14 @@ export async function brokenInvariants(pool: pg.Pool): Promise<unknown[]> {
 
 /**
  * Makes calls contend for one order in a known sequence. The test holds the order's lock, waits until each call
- * is queued behind it, then lets go. Postgres serves the queue in order, so nothing depends on timing.
+ * is queued behind it, runs `meanwhile`, then lets go. Postgres serves the queue in order, so nothing depends on timing.
  */
-export async function contend<T>(pool: pg.Pool, orderId: string, calls: (() => Promise<T>)[]): Promise<T[]> {
+export async function contend<T>(
+  pool: pg.Pool,
+  orderId: string,
+  calls: (() => Promise<T>)[],
+  meanwhile: () => Promise<unknown> = () => Promise.resolve(),
+): Promise<T[]> {
   const holder = await pool.connect();
   try {
     await holder.query('BEGIN');
@@ -71,6 +95,7 @@ export async function contend<T>(pool: pg.Pool, orderId: string, calls: (() => P
       pending.push(call());
       await waitForQueue(pool, rows[0]!.pid, pending.length);
     }
+    await meanwhile();
     await holder.query('COMMIT');
     return await Promise.all(pending);
   } finally {

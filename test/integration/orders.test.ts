@@ -38,7 +38,7 @@ const code = (res: { json: () => unknown }) => (res.json() as { error: { code: s
 const load = async (rider: Actor) =>
   (await t.pool.query<{ load: number }>('SELECT load FROM riders WHERE id = $1', [rider.id])).rows[0]!.load;
 
-/** What Phase 5's accept will do: the rider holds one slot and the order. */
+/** The result of dispatch without running it: the rider holds one slot and the order. */
 async function assign(orderId: string, rider: Actor, status: OrderStatus = 'READY') {
   await t.pool.query('WITH r AS (UPDATE riders SET load = load + 1 WHERE id = $2) UPDATE orders SET rider_id = $2, status = $3 WHERE id = $1', [
     orderId, rider.id, status,
@@ -146,7 +146,7 @@ test('cancelling gives back the slot and marks a paid order for refund', async (
   await assign(assigned, rider);
   await t.pool.query("UPDATE orders SET status = 'READY' WHERE id = $1", [offered]);
   await t.pool.query('UPDATE riders SET load = load + 1 WHERE id = $1', [offeredRider.id]);
-  await t.pool.query("INSERT INTO offers (order_id, rider_id, round, distance_m, expires_at) VALUES ($1, $2, 0, 1, now() + interval '30 seconds')", [
+  await t.pool.query("INSERT INTO offers (order_id, rider_id, distance_m, expires_at) VALUES ($1, $2, 1, now() + interval '30 seconds')", [
     offered, offeredRider.id,
   ]);
 
