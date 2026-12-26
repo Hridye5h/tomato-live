@@ -9,6 +9,7 @@ export const OFFER_SECONDS = 30;
 const SEARCH_RADIUS_M = 10_000;
 const SEARCH_LIMIT = 500;
 const RECOVERY_BATCH = 500;
+const QUEUE_START = { ready_at: '-infinity', id: '00000000-0000-0000-0000-000000000000' };
 
 /** Work to do soon. Losing a job only causes a delay, because `recover` finds the same work in Postgres. */
 export interface DispatchJobs {
@@ -28,6 +29,9 @@ interface Offer {
  * most one rider, so transactions cannot deadlock. Every method is safe to repeat and to run in parallel.
  */
 export class Dispatcher {
+  /** The last waiting order that recovery looked at. */
+  private position = QUEUE_START;
+
   constructor(
     private readonly deps: { pool: pg.Pool; store: LocationStore; jobs: DispatchJobs; logger: FastifyBaseLogger },
     private readonly offerSeconds = OFFER_SECONDS,
@@ -148,6 +152,9 @@ export class Dispatcher {
   /**
    * Does whatever is due according to Postgres alone. Runs every few seconds, so it covers lost jobs, crashes
    * and an emptied Redis, and also retries orders that found no free rider, oldest first.
+   *
+   * Each run continues where the last one stopped, and starts again at the oldest order after reaching the end.
+   * Always starting at the oldest would let a full batch of orders that nobody can take block all newer ones.
    */
   async recover(): Promise<void> {
     const { pool, logger } = this.deps;
@@ -162,13 +169,16 @@ export class Dispatcher {
     );
     for (const { id } of due) await attempt(id, this.expire(id));
 
-    const { rows: waiting } = await pool.query<{ id: string }>(
-      `SELECT o.id FROM orders o
+    // As text, because a JavaScript date would drop the microseconds and lose the place.
+    const { rows: waiting } = await pool.query<typeof QUEUE_START>(
+      `SELECT o.id, o.ready_at::text FROM orders o
         WHERE o.status = 'READY' AND o.rider_id IS NULL
           AND NOT EXISTS (SELECT 1 FROM offers f WHERE f.order_id = o.id AND f.status = 'OFFERED')
-        ORDER BY o.ready_at LIMIT $1`,
-      [RECOVERY_BATCH],
+          AND (o.ready_at, o.id) > ($2::timestamptz, $3::uuid)
+        ORDER BY o.ready_at, o.id LIMIT $1`,
+      [RECOVERY_BATCH, this.position.ready_at, this.position.id],
     );
+    this.position = (waiting.length === RECOVERY_BATCH && waiting.at(-1)) || QUEUE_START;
     for (const { id } of waiting) await attempt(id, this.offerNext(id));
   }
 

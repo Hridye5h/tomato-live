@@ -301,3 +301,19 @@ test('an unreachable queue neither fails nor delays the caller', async () => {
   await sleep(100);
   await queue.close();
 });
+
+test('hundreds of older orders that nobody can take do not hold up a newer one', async () => {
+  const stranded = await scene(0);
+  const { rows } = await t.pool.query<{ id: string }>(
+    `INSERT INTO orders (customer_id, restaurant_id, status, payment_status, items, total, drop_lat, drop_lng, promised_at, ready_at)
+     SELECT $1, $2, 'READY', 'PAID', '[]', 100, 0, 0, now(), now() - interval '1 day' FROM generate_series(1, 510) RETURNING id`,
+    [stranded.customer.id, stranded.restaurant.id],
+  );
+  const orderId = await (await scene(1)).place();
+  try {
+    for (let pass = 0; pass < 3; pass++) await t.dispatcher.recover();
+    expect((await history(orderId)).map((o) => o.status)).toEqual(['OFFERED']);
+  } finally {
+    await t.pool.query("UPDATE orders SET status = 'CANCELLED' WHERE id = ANY($1)", [rows.map((r) => r.id)]);
+  }
+});
