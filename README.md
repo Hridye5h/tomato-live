@@ -60,6 +60,17 @@ SIG=$(printf '%s.%s' "$T" "$BODY" | openssl dgst -sha256 -hmac "$PAYMENT_WEBHOOK
 curl -H "X-Signature: t=$T,v1=$SIG" -d "$BODY" http://localhost:3000/api/payments/webhook
 ```
 
+## Deliver an order
+
+When the restaurant sets `READY`, the nearest free rider gets an offer for 30 seconds. As that rider:
+
+```http
+GET  /api/riders/<rider id>/offers
+POST /api/riders/<rider id>/offers/<offer id>/accept
+```
+
+`/decline` passes the order to the next rider at once. Riders must send their location at least once a minute to get offers. After accepting, the rider sets `PICKED_UP` and then `DELIVERED`.
+
 ## Checks
 
 ```sh
@@ -77,7 +88,7 @@ npm run typecheck
 | Eval actors hook | Done |
 | M2 Orders | Done: idempotent creation, status rules, cancellation |
 | M3 Rider locations | Done: pings, nearest riders, offline after 60 seconds |
-| M4 Dispatch | Not started |
+| M4 Dispatch | Done: nearest rider, 30-second offers, next rider, crash recovery |
 | M5 Live tracking | Not started |
 | M6 Payments | Done: signed webhook, replay protection, mock provider |
 | M7 AI support | Not started |
@@ -92,3 +103,4 @@ npm run typecheck
 | 2 Orders | Claude Code wrote the orders module and its tests | All 36 status pairs for every role. Removing the row lock made the race tests fail, so they do detect the bug they are for |
 | 3 Payments | Claude Code wrote the webhook, mock provider and tests | Signatures made independently with OpenSSL. Four checks were broken on purpose, and tests caught each one. A flaky race test was rewritten to force the order of events with a database lock |
 | 4 Locations | Claude Code wrote the location store, sweep and tests | A test that failed once in several runs turned out to be a real bug: a ping and the offline sweep could interleave and lose the rider. Reproduced in 19 of 510 rounds, fixed with a Redis transaction, then 0 of 495 |
+| 5 Dispatch | Claude Code wrote dispatch, the queue worker, recovery and tests | 300 orders and 100 riders over HTTP with the server killed mid-run: all delivered, no rule broken. Five safeguards were removed one at a time. One removal went unnoticed, because the test's requests never overlapped, so that test now forces the overlap |
