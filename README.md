@@ -71,6 +71,14 @@ POST /api/riders/<rider id>/offers/<offer id>/accept
 
 `/decline` passes the order to the next rider at once. Riders must send their location at least once a minute to get offers. After accepting, the rider sets `PICKED_UP` and then `DELIVERED`.
 
+## Follow an order live
+
+```sh
+curl -N -H "Authorization: Bearer <token>" http://localhost:3000/api/orders/<order id>/track
+```
+
+This streams `snapshot`, `status` and `location` events, each with the status, the rider's location and the ETA, until the order is delivered or cancelled. In a browser, use `new EventSource('/api/orders/<order id>/track?token=<token>')` and close it when the status is `DELIVERED` or `CANCELLED`.
+
 ## Checks
 
 ```sh
@@ -89,7 +97,7 @@ npm run typecheck
 | M2 Orders | Done: idempotent creation, status rules, cancellation |
 | M3 Rider locations | Done: pings, nearest riders, offline after 60 seconds |
 | M4 Dispatch | Done: nearest rider, 30-second offers, next rider, crash recovery |
-| M5 Live tracking | Not started |
+| M5 Live tracking | Done: live location, status and ETA as server-sent events |
 | M6 Payments | Done: signed webhook, replay protection, mock provider |
 | M7 AI support | Not started |
 
@@ -104,3 +112,4 @@ npm run typecheck
 | 3 Payments | Claude Code wrote the webhook, mock provider and tests | Signatures made independently with OpenSSL. Four checks were broken on purpose, and tests caught each one. A flaky race test was rewritten to force the order of events with a database lock |
 | 4 Locations | Claude Code wrote the location store, sweep and tests | A test that failed once in several runs turned out to be a real bug: a ping and the offline sweep could interleave and lose the rider. Reproduced in 19 of 510 rounds, fixed with a Redis transaction, then 0 of 495 |
 | 5 Dispatch | Claude Code wrote dispatch, the queue worker, recovery and tests | 300 orders and 100 riders over HTTP with the server killed mid-run: all delivered, no rule broken. Five safeguards were removed one at a time. One removal went unnoticed, because the test's requests never overlapped, so that test now forces the overlap |
+| 6 Tracking | Claude Code wrote the event feed, streams, ETA and tests | 300 orders followed live with the server killed mid-run: every client saw every step in order. Testing found two bugs, both fixed: shutdown waited for connections that never sent a request, and a status event could show a rider who was assigned later |

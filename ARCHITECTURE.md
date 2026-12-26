@@ -368,15 +368,19 @@ For scale: 5,000 riders pinging every 5 seconds is 1,000 pings a second.
 
 ```
 event: location
-data: {"order_id":"…","status":"PICKED_UP","rider":{"id":"…","lat":12.97,"lng":77.59,"updated_at":"…"},"eta_seconds":540,"eta_at":"…"}
+data: {"order_id":"…","status":"PICKED_UP","rider_id":"…","location":{"lat":12.97,"lng":77.59,"updated_at":"…"},"eta_seconds":540,"eta_at":"…"}
 ```
 
-- **Event names:** `snapshot`, `status`, `location`.
-- **No gap on connect:** subscribe first, then read and send the snapshot, then send anything buffered meanwhile.
-- **Fan-out:** a stream listens to its order's channel, and to the rider's channel once one is assigned. Each process holds one Redis subscriber connection shared by all streams.
-- **Keep-alive:** a comment line every 15 seconds. Reconnecting sends a new snapshot.
-- **End:** the stream closes after `DELIVERED` or `CANCELLED`.
-- **Auth:** `Authorization` header, or `?token=` because browsers' `EventSource` cannot set headers. The token is removed from logs.
+- **Event names:** `snapshot` on connect and every 15 seconds, `status`, `location`.
+- **Status changes** travel by Postgres `NOTIFY`, sent inside the transaction that makes the change. Postgres delivers it only on commit, so clients never see a change that was rolled back, and a crash cannot lose one that was saved. Publishing to Redis after the commit would allow both.
+- **Positions** travel by Redis pub/sub, straight from the ping.
+- **Fan-out:** each process holds one Postgres and one Redis connection, shared by all its streams. A rider's channel is subscribed to only while someone is watching.
+- **No gap on connect:** the stream listens first and reads the order second. News older than what it read is ignored.
+- **Every step is shown,** even if the order has already moved on when the event is sent.
+- **Lost messages:** while a listener reconnects, messages can be lost. The 15-second snapshot corrects that, and also keeps the connection alive.
+- **Slow clients** skip positions instead of filling server memory.
+- **End:** the stream closes after `DELIVERED` or `CANCELLED`, and the rider's position is no longer shown.
+- **Auth:** `Authorization` header, or `?token=` because browsers' `EventSource` cannot set headers. The token is hidden in logs.
 
 ### ETA
 
@@ -385,7 +389,7 @@ data: {"order_id":"…","status":"PICKED_UP","rider":{"id":"…","lat":12.97,"ln
 | Stage | ETA |
 |---|---|
 | Before `READY` | Remaining prep + assignment allowance + restaurant to customer |
-| `READY`, no rider | Assignment allowance + restaurant to customer |
+| `READY`, no rider | Assignment allowance (10 min) + restaurant to customer |
 | `READY`, rider assigned | Rider to restaurant + 2 min handover + restaurant to customer |
 | `PICKED_UP` | Rider to customer |
 
@@ -512,6 +516,7 @@ flowchart LR
 | SSE | WebSocket | One-way data; simpler to run and test |
 | Recovery loop over `orders` | Separate outbox table | One less table; the state we need is already there |
 | One process | Microservices | Allowed by the brief; module boundaries allow a later split |
+| Postgres `NOTIFY` for status changes | Redis pub/sub | Atomic with the change. Commits that notify take turns, which would matter at thousands of changes a second |
 | Straight-line ETA × 1.3 | Routing API | No external dependency or cost; less accurate |
 
 ## 15. Known limits
