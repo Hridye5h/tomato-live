@@ -30,15 +30,24 @@ type OrderRow = Omit<Order, 'pickup' | 'drop' | (typeof TIMES)[number]> &
   Record<(typeof TIMES)[number], Date | null> &
   Record<'pickup_lat' | 'pickup_lng' | 'drop_lat' | 'drop_lng', number>;
 
-/** For internal use. It does not check who is asking: see getOrder. */
-export async function loadOrder(db: Db, id: string): Promise<Order> {
+/** For internal use, like loadOrder. Orders that do not exist are left out. */
+export async function loadOrders(db: Db, ids: string[]): Promise<Order[]> {
   const { rows } = await db.query<OrderRow>(
     `SELECT o.*, o.total::float8 AS total, r.lat AS pickup_lat, r.lng AS pickup_lng, r.prep_minutes
-       FROM orders o JOIN restaurants r ON r.id = o.restaurant_id WHERE o.id = $1`,
-    [id],
+       FROM orders o JOIN restaurants r ON r.id = o.restaurant_id WHERE o.id = ANY($1)`,
+    [ids],
   );
-  const row = rows[0];
-  if (!row) throw new AppError(404, 'ORDER_NOT_FOUND', 'Order not found');
+  return rows.map(toOrder);
+}
+
+/** For internal use. It does not check who is asking: see getOrder. */
+export async function loadOrder(db: Db, id: string): Promise<Order> {
+  const [order] = await loadOrders(db, [id]);
+  if (!order) throw new AppError(404, 'ORDER_NOT_FOUND', 'Order not found');
+  return order;
+}
+
+function toOrder(row: OrderRow): Order {
   const times = Object.fromEntries(TIMES.map((t) => [t, row[t]?.toISOString() ?? null])) as Pick<Order, (typeof TIMES)[number]>;
   return {
     ...row,

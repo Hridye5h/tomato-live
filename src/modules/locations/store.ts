@@ -69,8 +69,14 @@ export class LocationStore {
 
   /** The rider's last position, kept for two minutes. */
   async position(riderId: string): Promise<Position | null> {
-    const value = await this.redis.get(positionKey(riderId));
-    return value ? (JSON.parse(value) as Position) : null;
+    return (await this.positions([riderId])).get(riderId) ?? null;
+  }
+
+  /** Last positions of the riders who have one. */
+  async positions(riderIds: string[]): Promise<Map<string, Position>> {
+    if (riderIds.length === 0) return new Map();
+    const values = await this.redis.mget(riderIds.map(positionKey));
+    return new Map(riderIds.flatMap((id, i) => (values[i] ? [[id, JSON.parse(values[i]) as Position] as const] : [])));
   }
 
   /** Takes silent riders offline. Returns how many there were. */
@@ -81,11 +87,6 @@ export class LocationStore {
   /** Latest position of every rider who has pinged at or after `since`. */
   async changedSince(since: number): Promise<(Position & { riderId: string })[]> {
     const ids = await this.redis.zrangebyscore(SEEN_KEY, since, '+inf');
-    if (ids.length === 0) return [];
-    const values = await this.redis.mget(ids.map(positionKey));
-    return ids.flatMap((riderId, i) => {
-      const value = values[i];
-      return value ? [{ riderId, ...(JSON.parse(value) as Position) }] : [];
-    });
+    return [...(await this.positions(ids))].map(([riderId, position]) => ({ riderId, ...position }));
   }
 }
