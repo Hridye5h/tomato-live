@@ -2,7 +2,7 @@
 
 Order dispatch and live tracking backend. TypeScript, Postgres, Redis.
 
-> Status: design. Sections are updated as each module lands, so this file always describes what is actually built.
+> This describes what is built. Ideas that are not built are marked as such.
 
 ## 1. The rules this system must never break
 
@@ -44,23 +44,23 @@ flowchart LR
   REC -->|repair missed work| PG
   REC --> Q
   LOC --> GEO
-  LOC -->|publish| PS{{Redis pub/sub}}
-  API -->|publish status| PS
+  LOC -->|publish position| PS{{Redis pub/sub}}
   PS --> GW
+  PG -->|NOTIFY status changes| GW
   GW -->|location, status, ETA| C
   SUP -->|read-only tools| PG
   SUP --> LLM[Claude API]
 ```
 
-It is one codebase and one process by default. `ROLE=all|api|worker` lets the API and worker run as separate services later with no code change.
+It is one codebase and one process. Several copies can run side by side: they share no memory, and queue jobs, recovery and rate limits are safe to share. The worker and recovery loop are started in `main.ts`, so moving them to a service of their own would be a small change.
 
 | Module | Responsibility | Must not do |
 |---|---|---|
 | `orders` | Create, read, state transitions | Find or assign riders |
-| `dispatch` | Offers, accept, expiry, retry | Run inside an HTTP request |
+| `dispatch` | Offers, accept, expiry, retry | Search for riders inside an HTTP request |
 | `locations` | Ingest pings, nearest-rider query, offline detection | Write Postgres on each ping |
-| `realtime` | SSE streams, ETA | Change state |
-| `payments` | Verify and apply webhooks | Move an order to `ACCEPTED` |
+| `tracking` | SSE streams, ETA | Change state |
+| `payments` | Verify and apply webhooks | Move an order to `ACCEPTED`, unless `AUTO_ACCEPT_ON_PAYMENT` is on |
 | `support` | Answer questions, classify delays | Write anything |
 
 ## 3. Stack
@@ -197,11 +197,11 @@ CREATE INDEX order_events_by_order ON order_events (order_id, id);
 | `riders:geo` | GEO | Live position of every online rider |
 | `riders:seen` | Sorted set, score = last ping in ms | Offline detection |
 | `rider:{id}:loc` | String (JSON), 120s expiry | Latest position with its timestamp |
-| `ch:order:{id}` | Pub/sub | Status and assignment changes |
 | `ch:rider:{id}` | Pub/sub | Position changes |
+| `limit:{rule}:{subject}` | Hash, expires when full again | Rate limit buckets |
 | `bull:*` | BullMQ | Dispatch and expiry jobs |
 
-Redis runs with `noeviction` so queue data is never silently dropped.
+Redis should run with `maxmemory-policy noeviction`, so it never silently drops queue data. If it did, recovery (6.5) would still find the work.
 
 ## 5. Order state machine
 
@@ -499,16 +499,33 @@ The text check is a set of English patterns, so it is a second line of defence b
 - Roles are checked on the route and ownership in the handler.
 - Zod rejects bad types, ranges and oversized bodies before any handler runs.
 - All SQL is parameterised.
-- Logs redact tokens, signatures and passwords.
-- Rate limits are per token rather than per IP, so many riders behind one address are not blocked.
+- Request logs hold only the method, address and IP. Headers and bodies are never logged, and a token in a tracking URL is hidden.
 - **Known exposure:** the brief publishes the webhook secret and needs an open actor-creation hook. Both are controlled by environment settings and must be changed for real use.
+
+### Rate limits
+
+Each account has a token bucket per rule: short bursts are fine, constant hammering gets `429 RATE_LIMITED` with a `Retry-After` header.
+
+| Rule | Counted per | Burst | Refill | When used up |
+|---|---|---|---|---|
+| Reads | Account | 2,000 | 500 a second | `429` |
+| Writes, including location pings | Account | 600 | 20 a second | `429` |
+| Login | Email | 30 | 1 a second | `429` |
+| Questions answered by the AI model | Account | 20 | 1 every 5 seconds | A template answers instead, so the customer is still helped and the bill is capped |
+
+- **Per account, not per token or IP.** Logging in again does not reset the limit, and many riders behind one address do not share one.
+- **One step in Redis.** A Lua script reads, refills and takes the token, so simultaneous requests cannot spend the same one, even through different servers. It uses Redis's clock.
+- **Without Redis, requests are allowed.** The limit protects the service, so it must not be what takes it down. A stuck Redis costs a request at most 200 ms.
+- **Not limited:** the webhook, because it is signed and providers retry; the eval hook, which tests rely on; and registration, which has no account yet. A public launch should add a per-IP limit at the proxy.
+- `RATE_LIMIT_ENABLED=false` switches it off. The full simulation (section 16) never reaches a limit.
 
 ## 13. Deployment
 
-- Railway, Singapore region: one app service, Postgres and Redis on a private network.
-- Migrations run before each release. Deploys wait for `/ready`.
+The target is Railway in Singapore: one app service, with Postgres and Redis on a private network.
+
+- Before each release: `npm run migrate:prod`. A new version gets traffic only once `/ready` succeeds.
 - On `SIGTERM`: stop new requests, close streams, let running jobs finish, close connections.
-- Structured logs carry `request_id`, `order_id` and `offer_id`.
+- Logs are JSON. Every line about a request carries its id, which is also the `request_id` in error responses.
 
 ## 14. Trade-offs
 
@@ -522,12 +539,15 @@ The text check is a set of English patterns, so it is a second line of defence b
 | Recovery loop over `orders` | Separate outbox table | One less table; the state we need is already there |
 | One process | Microservices | Allowed by the brief; module boundaries allow a later split |
 | Postgres `NOTIFY` for status changes | Redis pub/sub | Atomic with the change. Commits that notify take turns, which would matter at thousands of changes a second |
+| Rate limits that let requests through when Redis is down | Refuse them | An outage of the limiter should not stop deliveries |
 | Straight-line ETA × 1.3 | Routing API | No external dependency or cost; less accurate |
 
 ## 15. Known limits
 
 - A rider who goes offline after accepting is flagged as `RIDER_OFFLINE`, not reassigned automatically.
-- ETA for a rider carrying two orders does not include the extra stop unless batching is enabled.
+- ETA for a rider carrying two orders does not include the extra stop.
+- Orders are not batched into one route on purpose, and there is no surge-aware assignment. A rider with a free slot can still carry two orders.
+- Someone who knows a customer's email can use up its login limit. That delays new logins by seconds and does not affect existing tokens.
 - One Postgres and one Redis: a restart of either is a short outage, not data loss.
 - An order that no rider ever takes is retried until an admin cancels it. It does not block others, but thousands of them would make each retry slower.
 

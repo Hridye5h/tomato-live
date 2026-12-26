@@ -39,6 +39,8 @@ Idempotency-Key: any-unique-text
 { "restaurant_id": "…", "items": [{ "name": "Dosa", "quantity": 2, "price": 80 }], "drop": { "lat": 12.98, "lng": 77.60 } }
 ```
 
+If you send far too many requests, you get `429` with a `Retry-After` header. The limits are in [ARCHITECTURE.md](ARCHITECTURE.md#rate-limits).
+
 Then move it along with `POST /api/orders/:id/status` and `{ "status": "ACCEPTED" }`.
 
 **Known limit:** there is no menu, so item prices come from the request, and an item without one costs ₹100. A real system would look prices up.
@@ -121,6 +123,9 @@ Orders are placed in mid-ocean, out of reach of everyone else's riders. The serv
 | M5 Live tracking | Done: live location, status and ETA as server-sent events |
 | M6 Payments | Done: signed webhook, replay protection, mock provider |
 | M7 AI support | Done: grounded answers, template fallback, delay reasons for ops. Answers from the real model have not been checked yet, only a scripted stand-in |
+| Rate limiting (bonus) | Done: per account, in Redis, with `429` and `Retry-After` |
+| Batching and surge-aware assignment (bonus) | Not built |
+| G1 Dispatch race tests | Done: 50 simultaneous accepts, an accept against the timer, cancelling while a rider is chosen, full riders, recovery |
 | G2 Simulator | Done: locally, 300 orders and 100 riders in 2 minutes with nothing broken. Not yet run against a live deployment |
 
 ## AI usage log
@@ -137,3 +142,4 @@ Orders are placed in mid-ocean, out of reach of everyone else's riders. The serv
 | 6 Tracking | Claude Code wrote the event feed, streams, ETA and tests | 300 orders followed live with the server killed mid-run: every client saw every step in order. Testing found two bugs, both fixed: shutdown waited for connections that never sent a request, and a status event could show a rider who was assigned later |
 | 7 AI support | Claude Code wrote the support agent, answer checks, delay rules and tests. The product itself calls Claude to word answers | A scripted fake model lied, invented times, refused, crashed and hung: the customer always got the true status. Each of seven safeguards was removed to confirm a test notices |
 | 8 Simulator | Claude Code wrote the simulator and its tests | Run against four servers broken on purpose (double assignment, over capacity, late accepts, duplicate orders): it caught all four. It also found a real bug: more than 500 orders that nobody could take kept newer orders from ever being retried. Fixed, and checked with 1,200 |
+| 9 Rate limiting | Claude Code wrote the limiter and its tests, and compared ARCHITECTURE.md with the code | The 300-order simulation ran with limits on and none was reached. Seven breaks were made on purpose: three went unnoticed at first, so those tests were made stricter. It also explained a random failure in the simulator's test: riders pinged too rarely for its short trips (3 of 20 runs, now 0 of 20) |
