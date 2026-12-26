@@ -90,7 +90,7 @@ POST /api/support/ask
 { "order_id": "…", "question": "Why is it late?" }
 ```
 
-Set `ANTHROPIC_API_KEY` for answers written by Claude. Without it, answers come from templates filled with the same data. `GET /api/ops/delays` shows admins which orders are late and why.
+Set `ANTHROPIC_API_KEY` for answers written by Claude, or `OPENROUTER_API_KEY` with `SUPPORT_MODEL=anthropic/claude-opus-5.6`. Without it, answers come from templates filled with the same data. `GET /api/ops/delays` shows admins which orders are late and why.
 
 ## Deploy
 

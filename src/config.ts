@@ -18,6 +18,7 @@ const schema = z.object({
   RATE_LIMIT_ENABLED: z.stringbool().default(true),
   /** Without a key, support answers from templates. */
   ANTHROPIC_API_KEY: z.string().trim().optional().transform((key) => key || undefined),
+  OPENROUTER_API_KEY: z.string().trim().optional().transform((key) => key || undefined),
   SUPPORT_MODEL: z.string().min(1).default('claude-opus-5-6'),
 }).refine((c) => c.NODE_ENV !== 'production' || c.JWT_SECRET !== EXAMPLE_JWT_SECRET, {
   path: ['JWT_SECRET'],

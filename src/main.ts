@@ -1,4 +1,3 @@
-import Anthropic from '@anthropic-ai/sdk';
 import { buildApp } from './app.js';
 import { loadConfig } from './config.js';
 import { createPool } from './db/pool.js';
@@ -6,6 +5,7 @@ import { createDispatchQueue } from './modules/dispatch/queue.js';
 import { Dispatcher } from './modules/dispatch/service.js';
 import { startLocationMaintenance } from './modules/locations/maintenance.js';
 import { LocationStore } from './modules/locations/store.js';
+import { createSupportAgent } from './modules/support/client.js';
 import { TrackingFeed } from './modules/tracking/feed.js';
 import { createRedis } from './redis/client.js';
 import { createLogger } from './shared/logger.js';
@@ -26,10 +26,8 @@ const dispatcher = new Dispatcher({ pool, store, jobs: queue.jobs, logger });
 const subscriber = createRedis(config.REDIS_URL, onRedisError, { blocking: true });
 const feed = new TrackingFeed({ databaseUrl: config.DATABASE_URL, subscriber, logger });
 await feed.start();
-const agent = config.ANTHROPIC_API_KEY
-  ? { client: new Anthropic({ apiKey: config.ANTHROPIC_API_KEY, maxRetries: 1 }), model: config.SUPPORT_MODEL }
-  : null;
-if (!agent) logger.warn('ANTHROPIC_API_KEY is not set: support will answer from templates');
+const agent = createSupportAgent(config);
+if (!agent) logger.warn('no AI key is set: support will answer from templates');
 const app = await buildApp({ config, logger, pool, redis, store, dispatcher, feed, agent });
 const stopMaintenance = startLocationMaintenance({ pool, store, logger });
 const stopWorker = queue.startWorker(dispatcher);

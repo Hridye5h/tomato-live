@@ -458,7 +458,7 @@ The text check is a set of English patterns, so it is a second line of defence b
 
 `GET /api/ops/delays` (admin) counts the last 24 hours' late orders by reason and lists them, worst first.
 
-**Model:** `claude-opus-5-6` at low effort, changed with `SUPPORT_MODEL`. We run the tool loop ourselves on the Messages API, because each question needs only one or two lookups, and we do not let the API keep the conversation between turns.
+**Model:** `claude-opus-5-6` at low effort, changed with `SUPPORT_MODEL`. It is called directly, or through OpenRouter if only that key is set. We run the tool loop ourselves on the Messages API, because each question needs only one or two lookups, and we do not let the API keep the conversation between turns.
 
 ## 11. API
 
@@ -515,7 +515,7 @@ Each account has a token bucket per rule: short bursts are fine, constant hammer
 
 - **Per account, not per token or IP.** Logging in again does not reset the limit, and many riders behind one address do not share one.
 - **One step in Redis.** A Lua script reads, refills and takes the token, so simultaneous requests cannot spend the same one, even through different servers. It uses Redis's clock.
-- **Without Redis, requests are allowed.** The limit protects the service, so it must not be what takes it down. A stuck Redis costs a request at most 200 ms.
+- **Without Redis, requests are allowed.** The limit protects the service, so it must not be what takes it down. A stuck Redis costs a request about a second.
 - **Not limited:** the webhook, because it is signed and providers retry; the eval hook, which tests rely on; and registration, which has no account yet. A public launch should add a per-IP limit at the proxy.
 - `RATE_LIMIT_ENABLED=false` switches it off. The full simulation (section 16) never reaches a limit.
 
