@@ -30,3 +30,11 @@ test('API docs are served and list the routes', async () => {
     expect.arrayContaining(['/health', '/ready', '/api/auth/register', '/api/auth/login', '/api/eval/actors']),
   );
 });
+
+test('the bare link opens the docs, and other unknown paths are still 404', async () => {
+  const home = await t.app.inject('/');
+  expect([home.statusCode, home.headers.location]).toEqual([302, '/docs']);
+  expect((await t.app.inject('/nothing-here')).statusCode).toBe(404);
+  const spec = (await t.app.inject('/docs/json')).json<{ paths: object }>();
+  expect(spec.paths).not.toHaveProperty('/');
+});

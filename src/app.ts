@@ -56,6 +56,8 @@ export async function buildApp({ config, logger, pool, redis, store, dispatcher,
     transform: jsonSchemaTransform,
   });
   await app.register(swaggerUi, { routePrefix: '/docs' });
+  // The API has no pages of its own, so someone who opens the bare link gets the docs.
+  app.get('/', { schema: { hide: true } }, (_request, reply) => reply.redirect('/docs'));
 
   const limiter = new RateLimiter(redis, logger, config.RATE_LIMIT_ENABLED);
   const tokens = new Tokens(config.JWT_SECRET);
