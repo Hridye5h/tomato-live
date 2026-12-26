@@ -521,9 +521,10 @@ Each account has a token bucket per rule: short bursts are fine, constant hammer
 
 ## 13. Deployment
 
-The target is Railway in Singapore: one app service, with Postgres and Redis on a private network.
+It runs on Railway in Singapore: one app service built from the `Dockerfile`, with Postgres and Redis on a private network.
 
-- Before each release: `npm run migrate:prod`. A new version gets traffic only once `/ready` succeeds.
+- The container applies migrations and then starts the server. Instances that start together take turns. A new version gets traffic only once `/ready` succeeds.
+- Railway closes any HTTP response after 15 minutes, live streams included. Browsers' `EventSource` reconnects by itself, and the first event after connecting is a full snapshot, so nothing is lost.
 - On `SIGTERM`: stop new requests, close streams, let running jobs finish, close connections.
 - Logs are JSON. Every line about a request carries its id, which is also the `request_id` in error responses.
 

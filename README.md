@@ -2,6 +2,8 @@
 
 Order dispatch and live tracking backend: TypeScript, Postgres, Redis. The design is in [ARCHITECTURE.md](ARCHITECTURE.md).
 
+**Live:** https://api-production-f94f2728.up.railway.app · [API docs](https://api-production-f94f2728.up.railway.app/docs) · [health](https://api-production-f94f2728.up.railway.app/ready)
+
 ## Run locally
 
 You need Node 24+, Postgres 17 and Redis 7 (on Windows, Memurai works).
@@ -90,6 +92,12 @@ POST /api/support/ask
 
 Set `ANTHROPIC_API_KEY` for answers written by Claude. Without it, answers come from templates filled with the same data. `GET /api/ops/delays` shows admins which orders are late and why.
 
+## Deploy
+
+Any host that runs a Dockerfile, with Postgres and Redis beside it. The container applies migrations, creates the test logins, then starts. Set the variables from [.env.example](.env.example), with your own `JWT_SECRET`, and use `/ready` as the health check.
+
+On Railway, use `DATABASE_URL=${{Postgres.DATABASE_URL}}` and `REDIS_URL=${{Redis.REDIS_URL}}?family=0`, and give the app the same region as its databases.
+
 ## Checks
 
 ```sh
@@ -126,7 +134,7 @@ Orders are placed in mid-ocean, out of reach of everyone else's riders. The serv
 | Rate limiting (bonus) | Done: per account, in Redis, with `429` and `Retry-After` |
 | Batching and surge-aware assignment (bonus) | Not built |
 | G1 Dispatch race tests | Done: 50 simultaneous accepts, an accept against the timer, cancelling while a rider is chosen, full riders, recovery |
-| G2 Simulator | Done: locally, 300 orders and 100 riders in 2 minutes with nothing broken. Not yet run against a live deployment |
+| G2 Simulator | Done: 300 orders and 100 riders in 2 minutes, locally and against the live deployment. All delivered, with no double assignment and no server error |
 
 ## AI usage log
 
@@ -143,3 +151,4 @@ Orders are placed in mid-ocean, out of reach of everyone else's riders. The serv
 | 7 AI support | Claude Code wrote the support agent, answer checks, delay rules and tests. The product itself calls Claude to word answers | A scripted fake model lied, invented times, refused, crashed and hung: the customer always got the true status. Each of seven safeguards was removed to confirm a test notices |
 | 8 Simulator | Claude Code wrote the simulator and its tests | Run against four servers broken on purpose (double assignment, over capacity, late accepts, duplicate orders): it caught all four. It also found a real bug: more than 500 orders that nobody could take kept newer orders from ever being retried. Fixed, and checked with 1,200 |
 | 9 Rate limiting | Claude Code wrote the limiter and its tests, and compared ARCHITECTURE.md with the code | The 300-order simulation ran with limits on and none was reached. Seven breaks were made on purpose: three went unnoticed at first, so those tests were made stricter. It also explained a random failure in the simulator's test: riders pinged too rarely for its short trips (3 of 20 runs, now 0 of 20) |
+| 10 Deployment | Claude Code wrote the Dockerfile and set up the hosting | The simulation ran against the public link: 300 of 300 delivered, 12 late accepts refused, 31 double presses without a duplicate, 0 server errors. A full order was also placed by hand-written script, with webhooks signed by OpenSSL. The first release failed because the app was set to run in two regions, which the hosting plan does not allow |
