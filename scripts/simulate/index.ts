@@ -5,6 +5,9 @@ import { z } from 'zod';
 import { describe } from './client.js';
 import { simulate, type SimulationResult } from './run.js';
 
+/** What the brief says a rider's phone does. */
+const PING_SECONDS = 5;
+
 const HELP = `Plays customers, restaurants and moving riders against a running server, then checks what it did.
 
   npm run simulate -- [options]
@@ -73,6 +76,7 @@ try {
     settleSeconds: options.settle,
     riderCapacity: options.capacity,
     legSeconds: options.leg,
+    pingSeconds: PING_SECONDS,
     ignoreRate: options.ignore,
     declineRate: options.decline,
     signal: interrupted.signal,

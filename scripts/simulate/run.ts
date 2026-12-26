@@ -7,7 +7,6 @@ import { type Point, randomPointNear } from '../../src/shared/geo.js';
 import { ApiClient, describe } from './client.js';
 import { Ledger } from './ledger.js';
 
-const PING_EVERY_MS = 5_000;
 const POLL_EVERY_MS = 1_000;
 /** An offer lasts 30 seconds from before we first see it, so by now it has certainly run out. */
 const LATE_MS = 31_000;
@@ -29,6 +28,8 @@ export interface SimulationOptions {
   riderCapacity: number;
   /** Average time to ride to the restaurant, and again to the customer. */
   legSeconds: number;
+  /** How often each rider sends their location. */
+  pingSeconds: number;
   /** Share of offers that riders leave unanswered, then accept too late. */
   ignoreRate: number;
   declineRate: number;
@@ -224,12 +225,12 @@ export async function simulate(options: SimulationOptions): Promise<SimulationRe
     let trips = Promise.resolve<unknown>(undefined);
 
     const ping = async () => {
-      await sleep(between(0, PING_EVERY_MS));
+      await sleep(between(0, options.pingSeconds * 1000));
       while (!over.signal.aborted) {
         const point = journey.position();
         pingedAt.set(spot(point), Date.now());
         await attempt('Location ping', api.expect('POST', `/api/riders/${rider.id}/location`, rider.token, point));
-        await sleep(PING_EVERY_MS);
+        await sleep(options.pingSeconds * 1000);
       }
     };
 

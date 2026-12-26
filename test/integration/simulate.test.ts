@@ -19,7 +19,7 @@ beforeAll(async () => {
   await t.app.listen({ host: '127.0.0.1', port: 0 });
   options = {
     baseUrl: `http://127.0.0.1:${(t.app.server.address() as AddressInfo).port}`,
-    riders: 8, orders: 12, windowSeconds: 1, settleSeconds: 40, riderCapacity: 2, legSeconds: 0.3, ignoreRate: 0, declineRate: 0,
+    riders: 8, orders: 12, windowSeconds: 1, settleSeconds: 40, riderCapacity: 2, legSeconds: 0.3, pingSeconds: 0.1, ignoreRate: 0, declineRate: 0,
   };
   stop = async () => {
     await stopWorker();
