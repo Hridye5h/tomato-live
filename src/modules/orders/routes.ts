@@ -7,8 +7,8 @@ import { normalizeOrderBody } from './normalize.js';
 import { createOrderHeaders, createOrderSchema, orderParams, orderSchema, statusSchema } from './schemas.js';
 import { changeStatus, createOrder, getOrder } from './service.js';
 
-export function orderRoutes(app: FastifyInstance, deps: { pool: pg.Pool; requireRole: RequireRole }): void {
-  const { pool, requireRole } = deps;
+export function orderRoutes(app: FastifyInstance, deps: { pool: pg.Pool; requireRole: RequireRole; onReady: (orderId: string) => void }): void {
+  const { pool, requireRole, onReady } = deps;
   const routes = app.withTypeProvider<ZodTypeProvider>();
   const anyRole = requireRole('customer', 'restaurant', 'rider', 'admin');
   const common = { tags: ['orders'], security: [{ bearerAuth: [] }] };
@@ -56,6 +56,10 @@ export function orderRoutes(app: FastifyInstance, deps: { pool: pg.Pool; require
         response: { 200: orderSchema, ...errors, 409: errorSchema },
       },
     },
-    (request) => changeStatus(pool, currentUser(request), request.params.id, request.body.status),
+    async (request) => {
+      const order = await changeStatus(pool, currentUser(request), request.params.id, request.body.status);
+      if (order.status === 'READY') onReady(order.id);
+      return order;
+    },
   );
 }

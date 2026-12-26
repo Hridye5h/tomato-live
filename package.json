@@ -20,6 +20,7 @@
   "dependencies": {
     "@fastify/swagger": "^9.10.0",
     "@fastify/swagger-ui": "^6.1.5",
+    "bullmq": "^6.9.2",
     "fastify": "^5.12.10",
     "fastify-type-provider-zod": "^7.0.0",
     "ioredis": "^6.2.0",
