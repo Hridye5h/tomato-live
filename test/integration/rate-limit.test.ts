@@ -81,7 +81,7 @@ test('a missing or stuck Redis lets requests through quickly', async () => {
   const stuck = { status: 'ready', eval: () => new Promise(() => {}) } as unknown as Redis;
   try {
     // With no connection there is nothing to wait for. A stuck one is given up on after a short wait.
-    for (const [redis, withinMs] of [[missing, 100], [stuck, 1_000]] as const) {
+    for (const [redis, withinMs] of [[missing, 100], [stuck, 3_000]] as const) {
       const startedAt = Date.now();
       expect(await new RateLimiter(redis, logger).take('write', 'someone')).toBe(0);
       expect(Date.now() - startedAt).toBeLessThan(withinMs);

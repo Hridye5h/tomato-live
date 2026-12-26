@@ -16,7 +16,7 @@ const RULES = {
 } as const;
 export type RateRule = keyof typeof RULES;
 
-const REDIS_TIMEOUT_MS = 200;
+const REDIS_TIMEOUT_MS = 1_000;
 
 // Runs as one step inside Redis, so simultaneous requests cannot spend the same token, even through different servers.
 // It uses Redis's clock, because the servers' clocks may differ. Returns 0, or the seconds until a token is free.
@@ -47,7 +47,9 @@ export class RateLimiter {
     const { burst, perSecond } = RULES[rule];
     let timer: NodeJS.Timeout | undefined;
     const timeout = new Promise<never>((_, reject) => {
-      timer = setTimeout(() => reject(new Error('Redis took too long')), REDIS_TIMEOUT_MS);
+      // setImmediate, because a busy server can be late to read answers that have already arrived. They must count first,
+      // or a big enough burst would let itself through.
+      timer = setTimeout(() => setImmediate(() => reject(new Error('Redis took too long'))), REDIS_TIMEOUT_MS);
     });
     try {
       return (await Promise.race([this.redis.eval(TAKE_TOKEN, 1, `limit:${rule}:${subject}`, burst, perSecond), timeout])) as number;
