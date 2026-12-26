@@ -4,14 +4,15 @@ import { withTransaction } from '../../db/pool.js';
 import type { AuthUser } from '../../shared/auth.js';
 import { AppError } from '../../shared/errors.js';
 import { type Point, randomPointNear, travelSeconds } from '../../shared/geo.js';
+import { DISPATCH_ALLOWANCE_S } from '../tracking/eta.js';
 import type { CreateOrderInput, Order } from './schemas.js';
 import { assertTransition, type OrderStatus } from './state-machine.js';
 
 type Db = pg.Pool | pg.PoolClient;
 
 const DEFAULT_DROP_RADIUS_M = 2_000;
-/** Time allowed for finding a rider, their trip to the restaurant and the handover. */
-const DISPATCH_ALLOWANCE_S = 10 * 60;
+/** Postgres channel that announces every order event as "<order id> <type>". */
+export const ORDER_CHANNEL = 'order_changed';
 
 /** The column recording when each status was reached. These names go into SQL, so they must stay constants. */
 const REACHED_AT = {
@@ -29,9 +30,10 @@ type OrderRow = Omit<Order, 'pickup' | 'drop' | (typeof TIMES)[number]> &
   Record<(typeof TIMES)[number], Date | null> &
   Record<'pickup_lat' | 'pickup_lng' | 'drop_lat' | 'drop_lng', number>;
 
-async function loadOrder(db: Db, id: string): Promise<Order> {
+/** For internal use. It does not check who is asking: see getOrder. */
+export async function loadOrder(db: Db, id: string): Promise<Order> {
   const { rows } = await db.query<OrderRow>(
-    `SELECT o.*, o.total::float8 AS total, r.lat AS pickup_lat, r.lng AS pickup_lng
+    `SELECT o.*, o.total::float8 AS total, r.lat AS pickup_lat, r.lng AS pickup_lng, r.prep_minutes
        FROM orders o JOIN restaurants r ON r.id = o.restaurant_id WHERE o.id = $1`,
     [id],
   );
@@ -52,9 +54,17 @@ function assertCanAccess(user: AuthUser, order: Pick<Order, 'customer_id' | 'res
   if (!allowed) throw new AppError(403, 'FORBIDDEN', 'This order is not yours');
 }
 
-/** The actor is null when the system or the payment provider caused the event. */
+/**
+ * Records an event and announces it to live tracking. Postgres sends the announcement only when the transaction
+ * commits, so clients never see a change that was rolled back, and a crash cannot lose one that was saved.
+ * The actor is null when the system or the payment provider caused the event.
+ */
 export async function logEvent(tx: pg.PoolClient, orderId: string, type: string, actorId: string | null, data: object = {}): Promise<void> {
-  await tx.query('INSERT INTO order_events (order_id, type, actor_id, data) VALUES ($1, $2, $3, $4)', [orderId, type, actorId, data]);
+  await tx.query(
+    `WITH event AS (INSERT INTO order_events (order_id, type, actor_id, data) VALUES ($1, $2, $3, $4) RETURNING order_id, type)
+     SELECT pg_notify($5, order_id || ' ' || type) FROM event`,
+    [orderId, type, actorId, data, ORDER_CHANNEL],
+  );
 }
 
 /** Loads the order and holds its lock until the transaction ends, so changes to one order take turns. */

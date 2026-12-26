@@ -34,6 +34,7 @@ export const orderSchema = z.object({
   items: z.array(itemSchema),
   pickup: pointSchema,
   drop: pointSchema,
+  prep_minutes: z.number(),
   promised_at: time,
   placed_at: time,
   paid_at: time,

@@ -67,6 +67,12 @@ export class LocationStore {
     return found.map(([riderId, distance]) => ({ riderId, distanceM: Number(distance) }));
   }
 
+  /** The rider's last position, kept for two minutes. */
+  async position(riderId: string): Promise<Position | null> {
+    const value = await this.redis.get(positionKey(riderId));
+    return value ? (JSON.parse(value) as Position) : null;
+  }
+
   /** Takes silent riders offline. Returns how many there were. */
   async removeSilent(now = Date.now()): Promise<number> {
     return (await this.redis.eval(REMOVE_SILENT, 2, SEEN_KEY, GEO_KEY, now - OFFLINE_AFTER_MS)) as number;

@@ -5,6 +5,7 @@ import { createDispatchQueue } from './modules/dispatch/queue.js';
 import { Dispatcher } from './modules/dispatch/service.js';
 import { startLocationMaintenance } from './modules/locations/maintenance.js';
 import { LocationStore } from './modules/locations/store.js';
+import { TrackingFeed } from './modules/tracking/feed.js';
 import { createRedis } from './redis/client.js';
 import { createLogger } from './shared/logger.js';
 import { startLoop } from './shared/loop.js';
@@ -14,13 +15,17 @@ const RECOVER_EVERY_MS = 2_000;
 const config = loadConfig();
 const logger = createLogger(config);
 const pool = createPool(config.DATABASE_URL);
-const redis = createRedis(config.REDIS_URL, (err) => logger.error({ err }, 'redis connection error'));
+const onRedisError = (err: Error) => logger.error({ err }, 'redis connection error');
+const redis = createRedis(config.REDIS_URL, onRedisError);
 // An idle connection can drop at any time; without a listener that would crash the process.
 pool.on('error', (err) => logger.error({ err }, 'postgres connection error'));
 const store = new LocationStore(redis);
 const queue = createDispatchQueue(config.REDIS_URL, logger);
 const dispatcher = new Dispatcher({ pool, store, jobs: queue.jobs, logger });
-const app = await buildApp({ config, logger, pool, redis, store, dispatcher });
+const subscriber = createRedis(config.REDIS_URL, onRedisError, { blocking: true });
+const feed = new TrackingFeed({ databaseUrl: config.DATABASE_URL, subscriber, logger });
+await feed.start();
+const app = await buildApp({ config, logger, pool, redis, store, dispatcher, feed });
 const stopMaintenance = startLocationMaintenance({ pool, store, logger });
 const stopWorker = queue.startWorker(dispatcher);
 const stopRecovery = startLoop('dispatch-recovery', RECOVER_EVERY_MS, logger, () => dispatcher.recover());
@@ -32,7 +37,7 @@ async function shutdown(signal: string): Promise<void> {
   logger.info({ signal }, 'shutting down');
   await app.close(); // stop taking requests and finish the ones in progress
   await Promise.all([stopMaintenance(), stopWorker(), stopRecovery()]);
-  await queue.close();
+  await Promise.all([queue.close(), feed.close()]);
   await pool.end();
   redis.disconnect();
 }

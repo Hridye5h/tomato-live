@@ -15,7 +15,10 @@ import { locationRoutes } from './modules/locations/routes.js';
 import type { LocationStore } from './modules/locations/store.js';
 import { orderRoutes } from './modules/orders/routes.js';
 import { mockProviderRoutes, webhookRoutes } from './modules/payments/routes.js';
+import type { TrackingFeed } from './modules/tracking/feed.js';
+import { trackingRoutes } from './modules/tracking/routes.js';
 import { createRequireRole, Tokens } from './shared/auth.js';
+import { closeConnectionsOnShutdown } from './shared/connections.js';
 import { registerErrorHandling } from './shared/errors.js';
 
 export interface AppDeps {
@@ -25,9 +28,10 @@ export interface AppDeps {
   redis: Redis;
   store: LocationStore;
   dispatcher: Dispatcher;
+  feed: TrackingFeed;
 }
 
-export async function buildApp({ config, logger, pool, redis, store, dispatcher }: AppDeps): Promise<FastifyInstance> {
+export async function buildApp({ config, logger, pool, redis, store, dispatcher, feed }: AppDeps): Promise<FastifyInstance> {
   const app = Fastify({
     loggerInstance: logger,
     genReqId: () => randomUUID(),
@@ -37,6 +41,7 @@ export async function buildApp({ config, logger, pool, redis, store, dispatcher 
   app.setValidatorCompiler(validatorCompiler);
   app.setSerializerCompiler(serializerCompiler);
   registerErrorHandling(app);
+  closeConnectionsOnShutdown(app);
 
   // Must be registered before the routes it documents.
   await app.register(swagger, {
@@ -53,6 +58,7 @@ export async function buildApp({ config, logger, pool, redis, store, dispatcher 
   healthRoutes(app, { pool, redis });
   authRoutes(app, { pool, tokens });
   orderRoutes(app, { pool, requireRole, onReady: (orderId) => dispatcher.orderReady(orderId) });
+  trackingRoutes(app, { pool, store, feed, logger, requireRole });
   locationRoutes(app, { store, requireRole });
   dispatchRoutes(app, { dispatcher, requireRole });
   await webhookRoutes(app, { pool, config });
