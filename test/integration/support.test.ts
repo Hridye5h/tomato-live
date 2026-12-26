@@ -141,3 +141,16 @@ test('ops see late orders counted by reason, and nobody else does', async () => 
   expect(body.late_orders).toBe(body.orders.length);
   expect(Object.values(body.by_reason).reduce((a, b) => a + b)).toBe(body.late_orders);
 });
+
+test('a customer who asks endlessly gets template answers, not a bill or a refusal', async () => {
+  const id = await place(stranger);
+  const sources: string[] = [];
+  for (let i = 0; i < 24; i++) {
+    script = [call('get_order_status'), say('PLACED', 'Your order has been placed.')];
+    const answer = await ask('where is it?', id, stranger);
+    expect(answer.status).toBe('PLACED');
+    sources.push(answer.source);
+  }
+  expect(sources.slice(0, 20)).toEqual(Array(20).fill('ai'));
+  expect(sources.at(-1)).toBe('template');
+});

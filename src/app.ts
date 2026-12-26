@@ -22,6 +22,7 @@ import { trackingRoutes } from './modules/tracking/routes.js';
 import { createRequireRole, Tokens } from './shared/auth.js';
 import { closeConnectionsOnShutdown } from './shared/connections.js';
 import { registerErrorHandling } from './shared/errors.js';
+import { RateLimiter } from './shared/rate-limit.js';
 
 export interface AppDeps {
   config: Config;
@@ -49,22 +50,23 @@ export async function buildApp({ config, logger, pool, redis, store, dispatcher,
   // Must be registered before the routes it documents.
   await app.register(swagger, {
     openapi: {
-      info: { title: 'Tomato Live', description: 'Order dispatch and live tracking API', version: '0.1.0' },
+      info: { title: 'Tomato Live', description: 'Order dispatch and live tracking API. Any route that needs a token answers `429` with a `Retry-After` header if one account sends far too many requests.', version: '0.1.0' },
       components: { securitySchemes: { bearerAuth: { type: 'http', scheme: 'bearer', bearerFormat: 'JWT' } } },
     },
     transform: jsonSchemaTransform,
   });
   await app.register(swaggerUi, { routePrefix: '/docs' });
 
+  const limiter = new RateLimiter(redis, logger, config.RATE_LIMIT_ENABLED);
   const tokens = new Tokens(config.JWT_SECRET);
-  const requireRole = createRequireRole(app, tokens);
+  const requireRole = createRequireRole(app, tokens, limiter);
   healthRoutes(app, { pool, redis });
-  authRoutes(app, { pool, tokens });
+  authRoutes(app, { pool, tokens, limiter });
   orderRoutes(app, { pool, requireRole, onReady: (orderId) => dispatcher.orderReady(orderId) });
   trackingRoutes(app, { pool, store, feed, logger, requireRole });
   locationRoutes(app, { store, requireRole });
   dispatchRoutes(app, { dispatcher, requireRole });
-  supportRoutes(app, { pool, store, requireRole, agent });
+  supportRoutes(app, { pool, store, requireRole, limiter, agent });
   await webhookRoutes(app, { pool, config });
   if (config.MOCK_PAYMENTS_ENABLED) mockProviderRoutes(app, { pool, config, requireRole });
   if (config.EVAL_HOOKS_ENABLED) evalRoutes(app, { pool, tokens, store });

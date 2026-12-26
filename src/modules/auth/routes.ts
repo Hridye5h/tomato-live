@@ -3,10 +3,11 @@ import type { ZodTypeProvider } from 'fastify-type-provider-zod';
 import type pg from 'pg';
 import type { Tokens } from '../../shared/auth.js';
 import { errorSchema } from '../../shared/errors.js';
+import type { RateLimiter } from '../../shared/rate-limit.js';
 import { loginSchema, registerSchema, sessionSchema } from './schemas.js';
 import { login, registerUser } from './service.js';
 
-export function authRoutes(app: FastifyInstance, deps: { pool: pg.Pool; tokens: Tokens }): void {
+export function authRoutes(app: FastifyInstance, deps: { pool: pg.Pool; tokens: Tokens; limiter: RateLimiter }): void {
   const routes = app.withTypeProvider<ZodTypeProvider>();
 
   routes.post(
@@ -32,10 +33,11 @@ export function authRoutes(app: FastifyInstance, deps: { pool: pg.Pool; tokens: 
         tags: ['auth'],
         summary: 'Exchange an email and password for a token, valid for 24 hours',
         body: loginSchema,
-        response: { 200: sessionSchema, 400: errorSchema, 401: errorSchema },
+        response: { 200: sessionSchema, 400: errorSchema, 401: errorSchema, 429: errorSchema },
       },
     },
-    async (request) => {
+    async (request, reply) => {
+      await deps.limiter.enforce('login', request.body.email, reply);
       const user = await login(deps.pool, request.body);
       return { ...user, token: await deps.tokens.sign(user) };
     },

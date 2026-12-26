@@ -1,11 +1,14 @@
 import Fastify from 'fastify';
+import type { Redis } from 'ioredis';
 import { SignJWT } from 'jose';
 import { expect, test } from 'vitest';
 import { createRequireRole, currentUser, Tokens } from '../../src/shared/auth.js';
 import { registerErrorHandling } from '../../src/shared/errors.js';
+import { RateLimiter } from '../../src/shared/rate-limit.js';
 
 const SECRET = 'a-secret-that-is-at-least-32-characters';
 const tokens = new Tokens(SECRET);
+const noLimits = new RateLimiter({} as Redis, Fastify().log, false);
 const rider = { id: '3f0e9f4e-6d0c-4c8b-9a55-0d8a4b8f7f10', role: 'rider' } as const;
 
 const b64 = (value: object) => Buffer.from(JSON.stringify(value)).toString('base64url');
@@ -16,7 +19,7 @@ const forge = (claims: Record<string, unknown>, exp: string, secret = SECRET, al
 function call(authorization?: string) {
   const app = Fastify();
   registerErrorHandling(app);
-  const requireRole = createRequireRole(app, tokens);
+  const requireRole = createRequireRole(app, tokens, noLimits);
   app.get('/customers-only', { onRequest: requireRole('customer') }, () => 'ok');
   app.get('/riders', { onRequest: requireRole('rider', 'admin') }, (request) => currentUser(request));
   return (url: string) => app.inject({ url, headers: authorization === undefined ? {} : { authorization } });

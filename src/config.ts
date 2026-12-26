@@ -15,6 +15,7 @@ const schema = z.object({
   MOCK_PAYMENTS_ENABLED: z.stringbool().default(false),
   AUTO_ACCEPT_ON_PAYMENT: z.stringbool().default(false),
   EVAL_HOOKS_ENABLED: z.stringbool().default(false),
+  RATE_LIMIT_ENABLED: z.stringbool().default(true),
   /** Without a key, support answers from templates. */
   ANTHROPIC_API_KEY: z.string().trim().optional().transform((key) => key || undefined),
   SUPPORT_MODEL: z.string().min(1).default('claude-opus-5-6'),

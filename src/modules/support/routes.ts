@@ -4,6 +4,7 @@ import type pg from 'pg';
 import { z } from 'zod';
 import { type AuthUser, currentUser, type RequireRole } from '../../shared/auth.js';
 import { AppError, errorSchema } from '../../shared/errors.js';
+import type { RateLimiter } from '../../shared/rate-limit.js';
 import type { LocationStore } from '../locations/store.js';
 import { getOrder } from '../orders/service.js';
 import { ORDER_STATUSES } from '../orders/state-machine.js';
@@ -43,11 +44,12 @@ export interface SupportDeps {
   pool: pg.Pool;
   store: LocationStore;
   requireRole: RequireRole;
+  limiter: RateLimiter;
   /** Null without an API key. Support then answers from templates. */
   agent: SupportAgent | null;
 }
 
-export function supportRoutes(app: FastifyInstance, { pool, store, requireRole, agent }: SupportDeps): void {
+export function supportRoutes(app: FastifyInstance, { pool, store, requireRole, limiter, agent }: SupportDeps): void {
   const routes = app.withTypeProvider<ZodTypeProvider>();
   const common = { tags: ['support'], security: [{ bearerAuth: [] }] };
 
@@ -68,7 +70,8 @@ export function supportRoutes(app: FastifyInstance, { pool, store, requireRole, 
       await getOrder(pool, user, id); // refuses anyone who may not see this order
       const [facts] = await loadFacts(pool, store, [id]);
       const delay = classifyDelay(facts!);
-      const written = agent && (await askAgent(agent, facts!, delay, request.body.question, request.log));
+      const useAgent = agent !== null && (await limiter.take('ai', user.id)) === 0;
+      const written = useAgent ? await askAgent(agent, facts!, delay, request.body.question, request.log) : null;
       return {
         order_id: id,
         answer: written ?? templateAnswer(facts!, delay),
