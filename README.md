@@ -79,6 +79,15 @@ curl -N -H "Authorization: Bearer <token>" http://localhost:3000/api/orders/<ord
 
 This streams `snapshot`, `status` and `location` events, each with the status, the rider's location and the ETA, until the order is delivered or cancelled. In a browser, use `new EventSource('/api/orders/<order id>/track?token=<token>')` and close it when the status is `DELIVERED` or `CANCELLED`.
 
+## Ask about an order
+
+```http
+POST /api/support/ask
+{ "order_id": "…", "question": "Why is it late?" }
+```
+
+Set `ANTHROPIC_API_KEY` for answers written by Claude. Without it, answers come from templates filled with the same data. `GET /api/ops/delays` shows admins which orders are late and why.
+
 ## Checks
 
 ```sh
@@ -99,7 +108,7 @@ npm run typecheck
 | M4 Dispatch | Done: nearest rider, 30-second offers, next rider, crash recovery |
 | M5 Live tracking | Done: live location, status and ETA as server-sent events |
 | M6 Payments | Done: signed webhook, replay protection, mock provider |
-| M7 AI support | Not started |
+| M7 AI support | Done: grounded answers, template fallback, delay reasons for ops. Answers from the real model have not been checked yet, only a scripted stand-in |
 
 ## AI usage log
 
@@ -113,3 +122,4 @@ npm run typecheck
 | 4 Locations | Claude Code wrote the location store, sweep and tests | A test that failed once in several runs turned out to be a real bug: a ping and the offline sweep could interleave and lose the rider. Reproduced in 19 of 510 rounds, fixed with a Redis transaction, then 0 of 495 |
 | 5 Dispatch | Claude Code wrote dispatch, the queue worker, recovery and tests | 300 orders and 100 riders over HTTP with the server killed mid-run: all delivered, no rule broken. Five safeguards were removed one at a time. One removal went unnoticed, because the test's requests never overlapped, so that test now forces the overlap |
 | 6 Tracking | Claude Code wrote the event feed, streams, ETA and tests | 300 orders followed live with the server killed mid-run: every client saw every step in order. Testing found two bugs, both fixed: shutdown waited for connections that never sent a request, and a status event could show a rider who was assigned later |
+| 7 AI support | Claude Code wrote the support agent, answer checks, delay rules and tests. The product itself calls Claude to word answers | A scripted fake model lied, invented times, refused, crashed and hung: the customer always got the true status. Each of seven safeguards was removed to confirm a test notices |

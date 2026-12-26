@@ -419,7 +419,7 @@ A refused event rolls back completely, so its id is not used up and a corrected 
 
 ## 10. AI support
 
-`POST /api/support/ask` with `{ "order_id", "question" }`.
+`POST /api/support/ask` with `{ "order_id", "question" }`. A customer may leave out `order_id` to ask about their latest order.
 
 ```mermaid
 flowchart LR
@@ -427,33 +427,38 @@ flowchart LR
   A --> L[Claude with read-only tools]
   L -->|tool call| T[get_order_status, get_delay_reason]
   T --> L
-  L --> V{Tool used, and stated status equals database status?}
+  L --> V{Everything it says is backed by our data?}
   V -->|yes| OK[AI answer]
   V -->|no, error or timeout| F[Template answer from the same data]
 ```
 
 **How we stop invented statuses**
 
-1. Tools are bound on the server to the caller's authorised order. The model cannot choose another order.
-2. The model returns structured output that includes the status it is claiming. We compare it with the database.
-3. A mismatch, missing tool call, refusal, error or timeout falls back to a template filled from the same tool data.
-4. `status`, `eta_seconds` and `delay_reason` in the response always come from our code, never from the model.
+1. The tools take no arguments. The server ties them to one order the caller may see, so no question can reach another order.
+2. The model must also return the status it is relying on. We compare it with the database.
+3. We check the text itself. A sentence that says the order was delivered, picked up, ready or cancelled must match the real status, and every number must have come from a tool.
+4. A wrong claim, a missing lookup, a refusal, an error or 15 seconds without an answer all lead to a template filled from the same data. `source` says which one the customer got.
+5. Every other field of the response comes from our code, never from the model.
 
-**Delay reasons are rules, not AI**, so ops can trust and test them:
+The text check is a set of English patterns, so it is a second line of defence behind the status check. It is strict on purpose: refusing a good answer costs only some style.
 
-| Reason | Rule |
-|---|---|
-| `NOT_LATE` | Expected delivery is before `promised_at` |
-| `PAYMENT_PENDING` | Not paid |
-| `RESTAURANT_NOT_ACCEPTED` | Paid, still `PLACED` |
-| `KITCHEN_DELAY` | `ACCEPTED` for longer than the prep time |
-| `NO_RIDER_AVAILABLE` | `READY`, no rider, no offers made |
-| `RIDERS_NOT_RESPONDING` | `READY`, no rider, offers expired or declined |
-| `RIDER_OFFLINE` | Assigned rider silent for 60 seconds |
-| `RIDER_SLOW_TO_PICKUP` | Assigned, not picked up in the expected time |
-| `SLOW_TRANSIT` | Picked up, past the expected travel time |
+**Delay reasons are rules, not AI**, so ops can trust, test and count them. An order is late when its expected or actual delivery is more than 2 minutes past `promised_at`. Each stage is compared with the time planned for it, and the stage that overran most is the reason. So the reason stays right after the order moves on, and also explains delivered orders.
 
-`GET /api/ops/delays` (admin) groups late orders by reason.
+| Reason | Stage | Planned time |
+|---|---|---|
+| `NOT_LATE` | | |
+| `PAYMENT_PENDING` | Placed to paid | 0 |
+| `RESTAURANT_NOT_ACCEPTED` | Paid to accepted | 0 |
+| `KITCHEN_DELAY` | Accepted to ready | The restaurant's prep time |
+| `NO_RIDER_AVAILABLE` | Ready to assigned, no offers made | 2 min |
+| `RIDERS_NOT_RESPONDING` | Ready to assigned, after offers | 2 min |
+| `RIDER_SLOW_TO_PICKUP` | Assigned to picked up | 8 min |
+| `SLOW_TRANSIT` | Picked up to delivered | Estimated travel time |
+| `RIDER_OFFLINE` | Late, and the rider has been silent for 60 seconds. Comes before the others, because ops can act on it | |
+
+`GET /api/ops/delays` (admin) counts the last 24 hours' late orders by reason and lists them, worst first.
+
+**Model:** `claude-opus-5-6` at low effort, changed with `SUPPORT_MODEL`. We run the tool loop ourselves on the Messages API, because each question needs only one or two lookups, and we do not let the API keep the conversation between turns.
 
 ## 11. API
 
