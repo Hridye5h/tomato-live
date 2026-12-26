@@ -326,7 +326,7 @@ We use `clock_timestamp()`, not `now()`. `now()` is frozen at the start of the t
 The API commits `READY` and then enqueues. A crash in between would lose the job, so every 2 seconds a recovery loop asks Postgres, not Redis, what is due. It:
 
 - expires offers past `expires_at`, releases `load`, and offers the order to the next rider;
-- offers any `READY` order that has no rider and no open offer.
+- offers any `READY` order that has no rider and no open offer, up to 500 per pass. The next pass continues where this one stopped, so orders that nobody can take never block the ones behind them.
 
 We checked this by killing the server in the middle of 300 orders and 100 riders, and by emptying Redis in a test. Every order was still assigned, once.
 
@@ -529,3 +529,19 @@ The text check is a set of English patterns, so it is a second line of defence b
 - A rider who goes offline after accepting is flagged as `RIDER_OFFLINE`, not reassigned automatically.
 - ETA for a rider carrying two orders does not include the extra stop unless batching is enabled.
 - One Postgres and one Redis: a restart of either is a short outage, not data loss.
+- An order that no rider ever takes is retried until an admin cancels it. It does not block others, but thousands of them would make each retry slower.
+
+## 16. Checking the whole system
+
+`npm run simulate` plays 200 orders and 100 moving riders against a running server, over HTTP only, so it works on the live deployment too. It does not trust the server's own bookkeeping: it records each successful accept itself, and compares.
+
+| Check | How it is seen from outside |
+|---|---|
+| No double assignment | Two riders were both told their accept worked for one order |
+| No rider over capacity | Open offers plus orders held at the same moment exceed the rider's capacity |
+| No late accepts | An accept sent 31 seconds after the offer was first seen must fail |
+| No duplicate orders | Two simultaneous requests with one key must return one order |
+| Tracking is right | Statuses never go backwards, and every customer sees the delivery |
+| Everything arrives | Every order ends as `DELIVERED`, with the rider who accepted it |
+
+An order counts as held for slightly less time than it really is, so the simulator can miss a very short overload but never reports a false one. The `CHECK` on `riders.load` covers that gap. `--database-url` also runs `scripts/invariants.sql` at the end.

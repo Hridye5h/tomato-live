@@ -91,10 +91,22 @@ Set `ANTHROPIC_API_KEY` for answers written by Claude. Without it, answers come 
 ## Checks
 
 ```sh
-npm test            # unit and integration; recreates the tomato_test database
+npm test            # unit and integration; recreates its own three test databases
 npm run lint
 npm run typecheck
 ```
+
+## Simulate a busy evening
+
+```sh
+npm run simulate                                    # 200 orders, 100 moving riders, 2 minutes
+npm run simulate -- --orders 300 --url https://…    # against any running server
+npm run simulate -- --help
+```
+
+It plays the customers, restaurants and riders over HTTP. Riders move, and some decline offers or accept them too late. Customers follow their orders live, and some order twice by accident. It keeps its own record of who accepted what, and fails if it sees a double assignment, a rider over capacity, a late accept that worked, a duplicate order, a 5xx error or an undelivered order. With `--database-url` it also runs [scripts/invariants.sql](scripts/invariants.sql).
+
+Orders are placed in mid-ocean, out of reach of everyone else's riders. The server needs `EVAL_HOOKS_ENABLED=true` and `MOCK_PAYMENTS_ENABLED=true`.
 
 ## Feature status
 
@@ -109,6 +121,7 @@ npm run typecheck
 | M5 Live tracking | Done: live location, status and ETA as server-sent events |
 | M6 Payments | Done: signed webhook, replay protection, mock provider |
 | M7 AI support | Done: grounded answers, template fallback, delay reasons for ops. Answers from the real model have not been checked yet, only a scripted stand-in |
+| G2 Simulator | Done: locally, 300 orders and 100 riders in 2 minutes with nothing broken. Not yet run against a live deployment |
 
 ## AI usage log
 
@@ -123,3 +136,4 @@ npm run typecheck
 | 5 Dispatch | Claude Code wrote dispatch, the queue worker, recovery and tests | 300 orders and 100 riders over HTTP with the server killed mid-run: all delivered, no rule broken. Five safeguards were removed one at a time. One removal went unnoticed, because the test's requests never overlapped, so that test now forces the overlap |
 | 6 Tracking | Claude Code wrote the event feed, streams, ETA and tests | 300 orders followed live with the server killed mid-run: every client saw every step in order. Testing found two bugs, both fixed: shutdown waited for connections that never sent a request, and a status event could show a rider who was assigned later |
 | 7 AI support | Claude Code wrote the support agent, answer checks, delay rules and tests. The product itself calls Claude to word answers | A scripted fake model lied, invented times, refused, crashed and hung: the customer always got the true status. Each of seven safeguards was removed to confirm a test notices |
+| 8 Simulator | Claude Code wrote the simulator and its tests | Run against four servers broken on purpose (double assignment, over capacity, late accepts, duplicate orders): it caught all four. It also found a real bug: more than 500 orders that nobody could take kept newer orders from ever being retried. Fixed, and checked with 1,200 |
