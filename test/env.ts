@@ -18,3 +18,10 @@ export const dispatchTestConfig = {
   DATABASE_URL: testConfig.DATABASE_URL.replace(/_test$/, '_dispatch_test'),
   REDIS_URL: testConfig.REDIS_URL.replace(/\d+$/, '14'),
 };
+
+/** The simulator needs a running dispatcher, which would interfere with the other tests. */
+export const simulationTestConfig = {
+  ...testConfig,
+  DATABASE_URL: testConfig.DATABASE_URL.replace(/_test$/, '_simulation_test'),
+  REDIS_URL: testConfig.REDIS_URL.replace(/\d+$/, '12'),
+};

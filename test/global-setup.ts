@@ -2,11 +2,11 @@ import pg from 'pg';
 import { runMigrations } from '../src/db/migrations.js';
 import { createPool } from '../src/db/pool.js';
 import { createRedis } from '../src/redis/client.js';
-import { dispatchTestConfig, testConfig } from './env.js';
+import { dispatchTestConfig, simulationTestConfig, testConfig } from './env.js';
 
 /** Empties the test Redis indexes and recreates the test databases, so every run also proves the migrations work from empty. */
 export default async function setup(): Promise<void> {
-  await Promise.all([testConfig, dispatchTestConfig].map(reset));
+  await Promise.all([testConfig, dispatchTestConfig, simulationTestConfig].map(reset));
 }
 
 async function reset({ DATABASE_URL, REDIS_URL }: { DATABASE_URL: string; REDIS_URL: string }): Promise<void> {
