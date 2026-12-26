@@ -20,7 +20,7 @@ Reply in one to three short sentences, in the language of the question, without 
 
 const replySchema = z.object({
   status: z.enum(ORDER_STATUSES).describe('The status get_order_status returned'),
-  answer: z.string().describe('The reply to the person'),
+  answer: z.string().trim().min(1).describe('The reply to the person'),
 });
 
 export interface SupportAgent {

@@ -100,6 +100,8 @@ test.each<[string, Reply[]]>([
   ['refuses', [{ stop_reason: 'refusal', content: [] }]],
   ['is cut off after a believable answer', [status, { ...(say('PLACED', 'Your order has been placed.') as object), stop_reason: 'refusal' } as Reply]],
   ['breaks the reply format', [status, { stop_reason: 'end_turn', content: [{ type: 'text', text: 'It is fine' }] }]],
+  ['sends an empty answer', [status, say('PLACED', '')]],
+  ['sends an answer of only spaces', [status, say('PLACED', ' \n ')]],
   ['stops with a schema failure', [status, { stop_reason: 'schema_enforcement_failed', content: [] }]],
   ['never stops calling tools', [status, status, status, status, status, status]],
   ['is down', ['error']],
