@@ -17,8 +17,8 @@ async function insertUser(role: string): Promise<string> {
 const insertOffer = (riderId: string, status: string) =>
   pool.query(
     `WITH reserve AS (UPDATE riders SET load = load + 1 WHERE id = $2 AND $3 = 'OFFERED')
-     INSERT INTO offers (order_id, rider_id, round, status, distance_m, expires_at)
-     VALUES ($1, $2, 0, $3, 100, clock_timestamp() + interval '30 seconds')`,
+     INSERT INTO offers (order_id, rider_id, status, distance_m, expires_at)
+     VALUES ($1, $2, $3, 100, clock_timestamp() + interval '30 seconds')`,
     [orderId, riderId, status],
   );
 
