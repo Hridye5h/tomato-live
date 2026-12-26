@@ -15,6 +15,9 @@ const schema = z.object({
   MOCK_PAYMENTS_ENABLED: z.stringbool().default(false),
   AUTO_ACCEPT_ON_PAYMENT: z.stringbool().default(false),
   EVAL_HOOKS_ENABLED: z.stringbool().default(false),
+  /** Without a key, support answers from templates. */
+  ANTHROPIC_API_KEY: z.string().trim().optional().transform((key) => key || undefined),
+  SUPPORT_MODEL: z.string().min(1).default('claude-opus-5-6'),
 }).refine((c) => c.NODE_ENV !== 'production' || c.JWT_SECRET !== EXAMPLE_JWT_SECRET, {
   path: ['JWT_SECRET'],
   message: 'must not be the example value in production',

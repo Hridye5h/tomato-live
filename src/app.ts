@@ -16,6 +16,8 @@ import type { LocationStore } from './modules/locations/store.js';
 import { orderRoutes } from './modules/orders/routes.js';
 import { mockProviderRoutes, webhookRoutes } from './modules/payments/routes.js';
 import type { TrackingFeed } from './modules/tracking/feed.js';
+import type { SupportAgent } from './modules/support/agent.js';
+import { supportRoutes } from './modules/support/routes.js';
 import { trackingRoutes } from './modules/tracking/routes.js';
 import { createRequireRole, Tokens } from './shared/auth.js';
 import { closeConnectionsOnShutdown } from './shared/connections.js';
@@ -29,9 +31,10 @@ export interface AppDeps {
   store: LocationStore;
   dispatcher: Dispatcher;
   feed: TrackingFeed;
+  agent: SupportAgent | null;
 }
 
-export async function buildApp({ config, logger, pool, redis, store, dispatcher, feed }: AppDeps): Promise<FastifyInstance> {
+export async function buildApp({ config, logger, pool, redis, store, dispatcher, feed, agent }: AppDeps): Promise<FastifyInstance> {
   const app = Fastify({
     loggerInstance: logger,
     genReqId: () => randomUUID(),
@@ -61,6 +64,7 @@ export async function buildApp({ config, logger, pool, redis, store, dispatcher,
   trackingRoutes(app, { pool, store, feed, logger, requireRole });
   locationRoutes(app, { store, requireRole });
   dispatchRoutes(app, { dispatcher, requireRole });
+  supportRoutes(app, { pool, store, requireRole, agent });
   await webhookRoutes(app, { pool, config });
   if (config.MOCK_PAYMENTS_ENABLED) mockProviderRoutes(app, { pool, config, requireRole });
   if (config.EVAL_HOOKS_ENABLED) evalRoutes(app, { pool, tokens, store });

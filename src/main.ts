@@ -1,3 +1,4 @@
+import Anthropic from '@anthropic-ai/sdk';
 import { buildApp } from './app.js';
 import { loadConfig } from './config.js';
 import { createPool } from './db/pool.js';
@@ -25,7 +26,11 @@ const dispatcher = new Dispatcher({ pool, store, jobs: queue.jobs, logger });
 const subscriber = createRedis(config.REDIS_URL, onRedisError, { blocking: true });
 const feed = new TrackingFeed({ databaseUrl: config.DATABASE_URL, subscriber, logger });
 await feed.start();
-const app = await buildApp({ config, logger, pool, redis, store, dispatcher, feed });
+const agent = config.ANTHROPIC_API_KEY
+  ? { client: new Anthropic({ apiKey: config.ANTHROPIC_API_KEY, maxRetries: 1 }), model: config.SUPPORT_MODEL }
+  : null;
+if (!agent) logger.warn('ANTHROPIC_API_KEY is not set: support will answer from templates');
+const app = await buildApp({ config, logger, pool, redis, store, dispatcher, feed, agent });
 const stopMaintenance = startLocationMaintenance({ pool, store, logger });
 const stopWorker = queue.startWorker(dispatcher);
 const stopRecovery = startLoop('dispatch-recovery', RECOVER_EVERY_MS, logger, () => dispatcher.recover());
